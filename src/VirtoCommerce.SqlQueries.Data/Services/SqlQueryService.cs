@@ -100,38 +100,33 @@ public class SqlQueryService(
         var dataTable = new DataTable();
 
         using var dbContext = GetDbContext(query.ConnectionStringName);
+        using var connection = dbContext.Database.GetDbConnection();
+        await connection.OpenAsync();
 
-        var strategy = dbContext.Database.CreateExecutionStrategy();
-
-        await strategy.ExecuteAsync(async () =>
+        // Always roll back: any writes smuggled into the saved query body leave the database unchanged.
+        using var transaction = await connection.BeginTransactionAsync(IsolationLevel.ReadCommitted);
+        try
         {
-            var connection = dbContext.Database.GetDbConnection();
-            await connection.OpenAsync();
+            using var command = connection.CreateCommand();
+            command.CommandText = query.Query;
+            command.CommandTimeout = commandTimeout;
+            command.Transaction = transaction;
 
-            using var transaction = await connection.BeginTransactionAsync(IsolationLevel.ReadCommitted);
-            try
+            if (!query.Parameters.IsNullOrEmpty())
             {
-                using var command = connection.CreateCommand();
-                command.CommandText = query.Query;
-                command.CommandTimeout = commandTimeout;
-                command.Transaction = transaction;
-
-                if (!query.Parameters.IsNullOrEmpty())
+                foreach (var parameter in query.Parameters)
                 {
-                    foreach (var parameter in query.Parameters)
-                    {
-                        AddDatabaseParameter(parameter, command);
-                    }
+                    AddDatabaseParameter(parameter, command);
                 }
+            }
 
-                using var reader = await command.ExecuteReaderAsync();
-                dataTable.Load(reader);
-            }
-            finally
-            {
-                await transaction.RollbackAsync();
-            }
-        });
+            using var reader = await command.ExecuteReaderAsync();
+            dataTable.Load(reader);
+        }
+        finally
+        {
+            await transaction.RollbackAsync();
+        }
 
         return generator.GenerateReport(dataTable, context);
     }
