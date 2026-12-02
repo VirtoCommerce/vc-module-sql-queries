@@ -56,6 +56,7 @@ public class SqlQueriesController(
     [Authorize(Permissions.Create)]
     public async Task<SqlQuery> Create([FromBody] SqlQuery query)
     {
+        query.Id = null;
         await sqlQueryService.SaveChangesAsync([query]);
         return query;
     }

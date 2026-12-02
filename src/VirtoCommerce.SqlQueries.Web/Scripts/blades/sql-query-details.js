@@ -271,7 +271,9 @@ angular.module('VirtoCommerce.SqlQueriesModule')
                                     displayName: col.name,
                                     field: 'col_' + index,
                                     minWidth: 100,
-                                    cellTooltip: true
+                                    cellTooltip: true,
+                                    headerCellFilter: null,
+                                    headerCellTemplate: '<div class="ui-grid-cell-contents" ng-bind="col.displayName"></div>'
                                 };
                             });
 

@@ -48,55 +48,100 @@ public class SqlQueryService(
         return ((ISqlQueriesRepository)repository).GetSqlQueriesByIdsAsync(ids);
     }
 
+    protected override Task BeforeSaveChanges(IList<SqlQuery> models)
+    {
+        ArgumentNullException.ThrowIfNull(models);
+
+        foreach (var model in models)
+        {
+            if (model is null)
+            {
+                continue;
+            }
+
+            ValidateConnectionStringName(model.ConnectionStringName);
+        }
+
+        return base.BeforeSaveChanges(models);
+    }
+
+    protected virtual void ValidateConnectionStringName(string connectionStringName)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(connectionStringName);
+
+        if (!connectionStringName.StartsWith(SqlQueryConnectionStringPrefix, StringComparison.OrdinalIgnoreCase))
+        {
+            throw new ArgumentException($"Connection string '{connectionStringName}' is not available. Only names starting with '{SqlQueryConnectionStringPrefix}' are allowed.");
+        }
+
+        var available = GetDatabaseInformation().ConnectionStringNames;
+        if (!available.Contains(connectionStringName, StringComparer.OrdinalIgnoreCase))
+        {
+            throw new ArgumentException($"Connection string '{connectionStringName}' is not available.");
+        }
+    }
+
     public virtual async Task<SqlQueryReport> GenerateReport(SqlQuery query, IList<SqlQueryParameter> parameters, string format, SqlQueryReportContext context)
     {
         ArgumentNullException.ThrowIfNull(query);
+
+        ValidateConnectionStringName(query.ConnectionStringName);
+
+        var generator = generators.FirstOrDefault(x => x.Format.Equals(format, StringComparison.OrdinalIgnoreCase))
+            ?? throw new NotSupportedException($"Report format '{format}' is not supported.");
 
         if (!query.Parameters.IsNullOrEmpty())
         {
             FillParameters(query, parameters);
         }
 
+        var commandTimeout = await GetCommandTimeoutAsync();
+
         var dataTable = new DataTable();
 
         using var dbContext = GetDbContext(query.ConnectionStringName);
-        using var connection = dbContext.Database.GetDbConnection();
 
-        await connection.OpenAsync();
+        var strategy = dbContext.Database.CreateExecutionStrategy();
 
-        using var command = connection.CreateCommand();
-        command.CommandText = query.Query;
-        command.CommandTimeout = await GetCommandTimeoutAsync();
-
-        if (!query.Parameters.IsNullOrEmpty())
+        await strategy.ExecuteAsync(async () =>
         {
-            foreach (var parameter in query.Parameters)
+            var connection = dbContext.Database.GetDbConnection();
+            await connection.OpenAsync();
+
+            using var transaction = await connection.BeginTransactionAsync(IsolationLevel.ReadCommitted);
+            try
             {
-                AddDatabaseParameter(parameter, command);
+                using var command = connection.CreateCommand();
+                command.CommandText = query.Query;
+                command.CommandTimeout = commandTimeout;
+                command.Transaction = transaction;
+
+                if (!query.Parameters.IsNullOrEmpty())
+                {
+                    foreach (var parameter in query.Parameters)
+                    {
+                        AddDatabaseParameter(parameter, command);
+                    }
+                }
+
+                using var reader = await command.ExecuteReaderAsync();
+                dataTable.Load(reader);
             }
-        }
+            finally
+            {
+                await transaction.RollbackAsync();
+            }
+        });
 
-        using var reader = await command.ExecuteReaderAsync();
-        dataTable.Load(reader);
-
-        var generator = generators.FirstOrDefault(x => x.Format.Equals(format, StringComparison.OrdinalIgnoreCase));
-
-        return generator == null
-            ? throw new NotSupportedException($"Report format '{format}' is not supported.")
-            : generator.GenerateReport(dataTable, context);
+        return generator.GenerateReport(dataTable, context);
     }
 
     public virtual async Task<SqlQueryExecuteResult> ExecuteQuery(SqlQueryPreviewRequest request)
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentException.ThrowIfNullOrWhiteSpace(request.Query);
-        ArgumentException.ThrowIfNullOrWhiteSpace(request.ConnectionStringName);
 
-        var dbInfo = GetDatabaseInformation();
-        if (!dbInfo.ConnectionStringNames.Contains(request.ConnectionStringName, StringComparer.OrdinalIgnoreCase))
-        {
-            throw new ArgumentException($"Connection string '{request.ConnectionStringName}' is not available.");
-        }
+        ValidateConnectionStringName(request.ConnectionStringName);
 
         const int maxRowCeiling = 1000;
         var maxRows = Math.Clamp(request.MaxRows, 1, maxRowCeiling);
