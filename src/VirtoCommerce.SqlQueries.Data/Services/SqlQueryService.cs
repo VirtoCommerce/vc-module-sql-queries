@@ -103,7 +103,6 @@ public class SqlQueryService(
         using var connection = dbContext.Database.GetDbConnection();
         await connection.OpenAsync();
 
-        // Always roll back: any writes smuggled into the saved query body leave the database unchanged.
         using var transaction = await connection.BeginTransactionAsync(IsolationLevel.ReadCommitted);
         try
         {
