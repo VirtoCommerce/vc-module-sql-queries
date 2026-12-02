@@ -77,6 +77,38 @@ public class SqlQueryServiceSecurityTests
     }
 
     [Fact]
+    public async Task ExecuteQuery_NonSqlQueriesConnectionString_Throws()
+    {
+        // Arrange
+        var connection = new RecordingDbConnection();
+        var service = CreateService(connection);
+        var request = new SqlQueryPreviewRequest { Query = "SELECT 1", ConnectionStringName = "VirtoCommerce" };
+
+        // Act
+        var act = () => service.ExecuteQuery(request);
+
+        // Assert
+        await Assert.ThrowsAsync<ArgumentException>(act);
+    }
+
+    [Fact]
+    public async Task ExecuteQuery_RollsBackTransactionAndNeverCommits()
+    {
+        // Arrange
+        var connection = new RecordingDbConnection();
+        var service = CreateService(connection);
+        var request = new SqlQueryPreviewRequest { Query = "SELECT 1", ConnectionStringName = AllowedConnectionStringName };
+
+        // Act
+        await service.ExecuteQuery(request);
+
+        // Assert
+        var transaction = Assert.Single(connection.Transactions);
+        Assert.True(transaction.RolledBack);
+        Assert.False(transaction.Committed);
+    }
+
+    [Fact]
     public async Task SaveChangesAsync_NonSqlQueriesConnectionString_Throws()
     {
         // Arrange
