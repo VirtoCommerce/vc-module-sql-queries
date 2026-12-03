@@ -6,7 +6,6 @@ using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Configuration;
 using Newtonsoft.Json;
-using VirtoCommerce.Platform.Core.ExportImport;
 using VirtoCommerce.SqlQueries.Core;
 using VirtoCommerce.SqlQueries.Data.ExportImport;
 using VirtoCommerce.SqlQueries.Tests.Fakes;

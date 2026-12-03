@@ -73,9 +73,6 @@ angular.module('VirtoCommerce.SqlQueriesModule')
                             blade.testGridOptions.columnDefs = result.columns.map(function (col, index) {
                                 return {
                                     name: 'col_' + index,
-                                    // The column menu in admin-shell's uiGridUtils feeds displayName through $translate.instant,
-                                    // which falls back to $interpolate when the key has no translation. Strip interpolation
-                                    // markers so a user-supplied alias cannot be evaluated as an AngularJS expression there.
                                     displayName: sanitizeHeaderText(col.name),
                                     aliasText: col.name,
                                     field: 'col_' + index,
