@@ -13,6 +13,7 @@ namespace VirtoCommerce.SqlQueries.Web.Controllers.Api;
 
 [Authorize]
 [Route("api/sql-queries")]
+[ArgumentExceptionBadRequestFilter]
 public class SqlQueriesController(
     ISqlQueryService sqlQueryService,
     ISqlQuerySearchService sqlQuerySearchService,
