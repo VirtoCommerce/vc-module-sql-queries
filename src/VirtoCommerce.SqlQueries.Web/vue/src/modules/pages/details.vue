@@ -252,10 +252,9 @@ const { loading: saving, action: save } = useAsync(async () => {
   const client = await getApiClient();
   if (isNew.value) {
     await client.create(item.value);
-    form.setBaseline();
     callParent("reload");
     // legacy: a created query closes its blade
-    await closeSelf();
+    await closeSelf({ force: true });
     return;
   }
   item.value = await client.update(item.value);
