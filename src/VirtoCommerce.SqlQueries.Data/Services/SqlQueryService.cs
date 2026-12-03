@@ -124,7 +124,7 @@ public class SqlQueryService(
         }
         finally
         {
-            await transaction.RollbackAsync();
+            await TryRollbackAsync(transaction);
         }
 
         return generator.GenerateReport(dataTable, context);
@@ -213,7 +213,7 @@ public class SqlQueryService(
         }
         finally
         {
-            await transaction.RollbackAsync();
+            await TryRollbackAsync(transaction);
         }
 
         stopwatch.Stop();
@@ -309,6 +309,19 @@ public class SqlQueryService(
     /// A missing or non-positive value falls back to the default: 0 would mean "wait indefinitely" in ADO.NET,
     /// which must not happen for a request-bound query that holds an open connection and transaction.
     /// </summary>
+    // A query body that contains COMMIT / ROLLBACK ends the transaction before the finally block runs,
+    // at which point RollbackAsync throws InvalidOperationException and masks the original exception.
+    private static async Task TryRollbackAsync(DbTransaction transaction)
+    {
+        try
+        {
+            await transaction.RollbackAsync();
+        }
+        catch (InvalidOperationException)
+        {
+        }
+    }
+
     protected virtual async Task<int> GetCommandTimeoutAsync()
     {
         var commandTimeout = settingsManager is null

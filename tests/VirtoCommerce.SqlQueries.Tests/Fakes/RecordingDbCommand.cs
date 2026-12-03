@@ -14,6 +14,7 @@ internal sealed class RecordingDbCommand : DbCommand
     public override CommandType CommandType { get; set; } = CommandType.Text;
     public override bool DesignTimeVisible { get; set; }
     public override UpdateRowSource UpdatedRowSource { get; set; }
+    public bool ThrowOnExecute { get; set; }
     protected override DbConnection DbConnection { get; set; }
     protected override DbParameterCollection DbParameterCollection => throw new NotSupportedException();
     protected override DbTransaction DbTransaction { get; set; }
@@ -27,6 +28,11 @@ internal sealed class RecordingDbCommand : DbCommand
 
     protected override DbDataReader ExecuteDbDataReader(CommandBehavior behavior)
     {
+        if (ThrowOnExecute)
+        {
+            throw new InvalidOperationException("Simulated query failure.");
+        }
+
         var table = new DataTable();
         table.Columns.Add("Value", typeof(int));
         table.Rows.Add(1);

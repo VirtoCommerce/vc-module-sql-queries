@@ -14,6 +14,8 @@ internal sealed class RecordingDbConnection : DbConnection
     public RecordingDbCommand LastCommand { get; private set; }
     public IReadOnlyList<FakeDbTransaction> Transactions => _transactions;
 
+    public bool ThrowOnExecute { get; set; }
+
     [AllowNull]
     public override string ConnectionString { get; set; } = "Server=fake";
     public override string Database => "fake";
@@ -34,7 +36,7 @@ internal sealed class RecordingDbConnection : DbConnection
 
     protected override DbCommand CreateDbCommand()
     {
-        LastCommand = new RecordingDbCommand { Connection = this };
+        LastCommand = new RecordingDbCommand { Connection = this, ThrowOnExecute = ThrowOnExecute };
         return LastCommand;
     }
 }

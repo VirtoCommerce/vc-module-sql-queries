@@ -156,6 +156,57 @@ public class SqlQueryServiceSecurityTests
         await Assert.ThrowsAnyAsync<ArgumentException>(act);
     }
 
+    [Fact]
+    public async Task SaveChangesAsync_AllowedConnectionString_PassesValidation()
+    {
+        // Arrange
+        var connection = new RecordingDbConnection();
+        var service = CreateService(connection);
+        var query = new SqlQuery { Query = "SELECT 1", ConnectionStringName = AllowedConnectionStringName };
+
+        // Act
+        var act = () => service.SaveChangesAsync([query]);
+
+        // Assert — the save still fails inside CrudService because there is no repository, but validation must pass.
+        await Assert.ThrowsAsync<NullReferenceException>(act);
+    }
+
+    [Fact]
+    public async Task GenerateReport_CommandThrows_StillRollsBackTransactionAndSurfacesOriginalError()
+    {
+        // Arrange
+        var connection = new RecordingDbConnection { ThrowOnExecute = true };
+        var service = CreateService(connection);
+        var query = new SqlQuery { Query = "SELECT 1", ConnectionStringName = AllowedConnectionStringName };
+
+        // Act
+        var act = () => service.GenerateReport(query, [], FakeReportGenerator.ReportFormat, new SqlQueryReportContext());
+
+        // Assert
+        await Assert.ThrowsAsync<InvalidOperationException>(act);
+        var transaction = Assert.Single(connection.Transactions);
+        Assert.True(transaction.RolledBack);
+        Assert.False(transaction.Committed);
+    }
+
+    [Fact]
+    public async Task ExecuteQuery_CommandThrows_StillRollsBackTransactionAndSurfacesOriginalError()
+    {
+        // Arrange
+        var connection = new RecordingDbConnection { ThrowOnExecute = true };
+        var service = CreateService(connection);
+        var request = new SqlQueryPreviewRequest { Query = "SELECT 1", ConnectionStringName = AllowedConnectionStringName };
+
+        // Act
+        var act = () => service.ExecuteQuery(request);
+
+        // Assert
+        await Assert.ThrowsAsync<InvalidOperationException>(act);
+        var transaction = Assert.Single(connection.Transactions);
+        Assert.True(transaction.RolledBack);
+        Assert.False(transaction.Committed);
+    }
+
     private static TestSqlQueryService CreateService(RecordingDbConnection connection)
     {
         var configuration = new ConfigurationBuilder()
