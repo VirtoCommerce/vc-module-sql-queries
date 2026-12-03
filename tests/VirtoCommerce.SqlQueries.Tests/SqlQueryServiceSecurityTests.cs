@@ -157,18 +157,17 @@ public class SqlQueryServiceSecurityTests
     }
 
     [Fact]
-    public async Task SaveChangesAsync_AllowedConnectionString_PassesValidation()
+    public void ValidateConnectionStringName_AllowedName_DoesNotThrow()
     {
         // Arrange
         var connection = new RecordingDbConnection();
         var service = CreateService(connection);
-        var query = new SqlQuery { Query = "SELECT 1", ConnectionStringName = AllowedConnectionStringName };
 
         // Act
-        var exception = await Record.ExceptionAsync(() => service.SaveChangesAsync([query]));
+        var exception = Record.Exception(() => service.ValidateConnectionStringNameForTest(AllowedConnectionStringName));
 
         // Assert
-        Assert.IsNotType<ArgumentException>(exception);
+        Assert.Null(exception);
     }
 
     [Fact]
