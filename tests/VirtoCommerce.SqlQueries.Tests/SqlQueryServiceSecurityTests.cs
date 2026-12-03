@@ -207,6 +207,38 @@ public class SqlQueryServiceSecurityTests
         Assert.False(transaction.Committed);
     }
 
+    [Fact]
+    public async Task GenerateReport_RollbackThrows_SwallowsAndReturnsReport()
+    {
+        // Arrange
+        var connection = new RecordingDbConnection { ThrowOnRollback = true };
+        var service = CreateService(connection);
+        var query = new SqlQuery { Query = "SELECT 1", ConnectionStringName = AllowedConnectionStringName };
+
+        // Act
+        var report = await service.GenerateReport(query, [], FakeReportGenerator.ReportFormat, new SqlQueryReportContext());
+
+        // Assert
+        Assert.NotNull(report);
+        Assert.Equal(FakeReportGenerator.ContentTypeValue, report.ContentType);
+    }
+
+    [Fact]
+    public async Task ExecuteQuery_RollbackThrows_SwallowsAndReturnsResult()
+    {
+        // Arrange
+        var connection = new RecordingDbConnection { ThrowOnRollback = true };
+        var service = CreateService(connection);
+        var request = new SqlQueryPreviewRequest { Query = "SELECT 1", ConnectionStringName = AllowedConnectionStringName };
+
+        // Act
+        var result = await service.ExecuteQuery(request);
+
+        // Assert
+        Assert.NotNull(result);
+        Assert.Single(result.Columns);
+    }
+
     private static TestSqlQueryService CreateService(RecordingDbConnection connection)
     {
         var configuration = new ConfigurationBuilder()

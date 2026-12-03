@@ -1,3 +1,4 @@
+using System;
 using System.Data;
 using System.Data.Common;
 
@@ -10,7 +11,17 @@ internal sealed class FakeDbTransaction(DbConnection connection, IsolationLevel 
 
     public bool Committed { get; private set; }
     public bool RolledBack { get; private set; }
+    public bool ThrowOnRollback { get; set; }
 
     public override void Commit() => Committed = true;
-    public override void Rollback() => RolledBack = true;
+
+    public override void Rollback()
+    {
+        if (ThrowOnRollback)
+        {
+            throw new InvalidOperationException("Transaction has already completed.");
+        }
+
+        RolledBack = true;
+    }
 }

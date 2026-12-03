@@ -7,9 +7,10 @@ namespace VirtoCommerce.SqlQueries.Tests.Fakes;
 internal sealed class FakeReportGenerator : ISqlQueryReportGenerator
 {
     public const string ReportFormat = "test";
+    public const string ContentTypeValue = "text/plain";
 
     public string Format => ReportFormat;
-    public string ContentType => "text/plain";
+    public string ContentType => ContentTypeValue;
 
     public SqlQueryReport GenerateReport(DataTable table, SqlQueryReportContext context) => new() { ContentType = ContentType, Content = [] };
 }

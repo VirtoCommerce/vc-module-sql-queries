@@ -15,6 +15,7 @@ internal sealed class RecordingDbConnection : DbConnection
     public IReadOnlyList<FakeDbTransaction> Transactions => _transactions;
 
     public bool ThrowOnExecute { get; set; }
+    public bool ThrowOnRollback { get; set; }
 
     [AllowNull]
     public override string ConnectionString { get; set; } = "Server=fake";
@@ -29,7 +30,7 @@ internal sealed class RecordingDbConnection : DbConnection
 
     protected override DbTransaction BeginDbTransaction(IsolationLevel isolationLevel)
     {
-        var transaction = new FakeDbTransaction(this, isolationLevel);
+        var transaction = new FakeDbTransaction(this, isolationLevel) { ThrowOnRollback = ThrowOnRollback };
         _transactions.Add(transaction);
         return transaction;
     }
