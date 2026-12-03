@@ -304,11 +304,6 @@ public class SqlQueryService(
         }
     }
 
-    /// <summary>
-    /// Returns the command timeout (in seconds) from the SqlQueries.General.CommandTimeout setting.
-    /// A missing or non-positive value falls back to the default: 0 would mean "wait indefinitely" in ADO.NET,
-    /// which must not happen for a request-bound query that holds an open connection and transaction.
-    /// </summary>
     private static async Task TryRollbackAsync(DbTransaction transaction)
     {
         try
@@ -322,6 +317,11 @@ public class SqlQueryService(
         }
     }
 
+    /// <summary>
+    /// Returns the command timeout (in seconds) from the SqlQueries.General.CommandTimeout setting.
+    /// A missing or non-positive value falls back to the default: 0 would mean "wait indefinitely" in ADO.NET,
+    /// which must not happen for a request-bound query that holds an open connection and transaction.
+    /// </summary>
     protected virtual async Task<int> GetCommandTimeoutAsync()
     {
         var commandTimeout = settingsManager is null

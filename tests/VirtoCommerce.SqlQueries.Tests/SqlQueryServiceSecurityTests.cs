@@ -165,10 +165,10 @@ public class SqlQueryServiceSecurityTests
         var query = new SqlQuery { Query = "SELECT 1", ConnectionStringName = AllowedConnectionStringName };
 
         // Act
-        var act = () => service.SaveChangesAsync([query]);
+        var exception = await Record.ExceptionAsync(() => service.SaveChangesAsync([query]));
 
-        // Assert — the save still fails inside CrudService because there is no repository, but validation must pass.
-        await Assert.ThrowsAsync<NullReferenceException>(act);
+        // Assert
+        Assert.IsNotType<ArgumentException>(exception);
     }
 
     [Fact]
