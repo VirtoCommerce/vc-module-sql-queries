@@ -13,6 +13,7 @@ namespace VirtoCommerce.SqlQueries.Web.Controllers.Api;
 
 [Authorize]
 [Route("api/sql-queries")]
+[ArgumentExceptionBadRequestFilter]
 public class SqlQueriesController(
     ISqlQueryService sqlQueryService,
     ISqlQuerySearchService sqlQuerySearchService,
@@ -54,19 +55,30 @@ public class SqlQueriesController(
     [HttpPost]
     [Route("")]
     [Authorize(Permissions.Create)]
-    public async Task<SqlQuery> Create([FromBody] SqlQuery query)
+    public async Task<ActionResult<SqlQuery>> Create([FromBody] SqlQuery query)
     {
+        if (query is null)
+        {
+            return BadRequest();
+        }
+
+        query.Id = null;
         await sqlQueryService.SaveChangesAsync([query]);
-        return query;
+        return Ok(query);
     }
 
     [HttpPut]
     [Route("")]
     [Authorize(Permissions.Update)]
-    public async Task<SqlQuery> Update([FromBody] SqlQuery query)
+    public async Task<ActionResult<SqlQuery>> Update([FromBody] SqlQuery query)
     {
+        if (query is null)
+        {
+            return BadRequest();
+        }
+
         await sqlQueryService.SaveChangesAsync([query]);
-        return query;
+        return Ok(query);
     }
 
     [HttpDelete]

@@ -73,10 +73,13 @@ angular.module('VirtoCommerce.SqlQueriesModule')
                             blade.testGridOptions.columnDefs = result.columns.map(function (col, index) {
                                 return {
                                     name: 'col_' + index,
-                                    displayName: col.name,
+                                    displayName: sanitizeHeaderText(col.name),
+                                    aliasText: col.name,
                                     field: 'col_' + index,
                                     minWidth: 100,
-                                    cellTooltip: true
+                                    cellTooltip: true,
+                                    headerCellFilter: null,
+                                    headerCellTemplate: '<div class="ui-grid-cell-contents" ng-bind="col.colDef.aliasText"></div>'
                                 };
                             });
 
@@ -112,6 +115,10 @@ angular.module('VirtoCommerce.SqlQueriesModule')
                 };
 
                 // local functions
+                function sanitizeHeaderText(value) {
+                    return typeof value === 'string' ? value.replace(/\{\{|\}\}/g, ' ') : value;
+                }
+
                 function syncTestParameters() {
                     var currentParams = blade.currentEntity.parameters || [];
                     var newTestParams = [];
