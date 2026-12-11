@@ -48,7 +48,7 @@ public class CsvSqlQueryReportGenerator : ISqlQueryReportGenerator
 
     protected virtual bool IsNumericColumn(DataColumn column)
     {
-        return Type.GetTypeCode(Nullable.GetUnderlyingType(column.DataType) ?? column.DataType) is >= TypeCode.SByte and <= TypeCode.Decimal;
+        return column.IsNumeric();
     }
 
     private static string EscapeField(string value, bool allowFormulaPrefix)
