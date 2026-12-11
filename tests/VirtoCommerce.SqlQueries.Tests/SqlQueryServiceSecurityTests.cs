@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Configuration;
 using VirtoCommerce.SqlQueries.Core;
+using VirtoCommerce.SqlQueries.Core.Exceptions;
 using VirtoCommerce.SqlQueries.Core.Models;
 using VirtoCommerce.SqlQueries.Tests.Fakes;
 using Xunit;
@@ -26,7 +27,7 @@ public class SqlQueryServiceSecurityTests
         var act = () => service.GenerateReport(query, [], FakeReportGenerator.ReportFormat, new SqlQueryReportContext());
 
         // Assert
-        await Assert.ThrowsAsync<ArgumentException>(act);
+        await Assert.ThrowsAsync<ConnectionStringValidationException>(act);
     }
 
     [Fact]
@@ -41,7 +42,7 @@ public class SqlQueryServiceSecurityTests
         var act = () => service.GenerateReport(query, [], FakeReportGenerator.ReportFormat, new SqlQueryReportContext());
 
         // Assert
-        await Assert.ThrowsAsync<ArgumentException>(act);
+        await Assert.ThrowsAsync<ConnectionStringValidationException>(act);
     }
 
     [Fact]
@@ -88,7 +89,7 @@ public class SqlQueryServiceSecurityTests
         var act = () => service.ExecuteQuery(request);
 
         // Assert
-        await Assert.ThrowsAsync<ArgumentException>(act);
+        await Assert.ThrowsAsync<ConnectionStringValidationException>(act);
     }
 
     [Fact]
@@ -120,22 +121,21 @@ public class SqlQueryServiceSecurityTests
         var act = () => service.SaveChangesAsync([query]);
 
         // Assert
-        await Assert.ThrowsAsync<ArgumentException>(act);
+        await Assert.ThrowsAsync<ConnectionStringValidationException>(act);
     }
 
     [Fact]
-    public async Task SaveChangesAsync_UnknownSqlQueriesConnectionString_Throws()
+    public void ValidateConnectionStringPrefix_SqlQueriesPrefixWithUnknownName_DoesNotThrow()
     {
         // Arrange
         var connection = new RecordingDbConnection();
         var service = CreateService(connection);
-        var query = new SqlQuery { Query = "SELECT 1", ConnectionStringName = "SqlQueries.Unknown" };
 
         // Act
-        var act = () => service.SaveChangesAsync([query]);
+        var exception = Record.Exception(() => service.ValidateConnectionStringPrefixForTest("SqlQueries.Unknown"));
 
         // Assert
-        await Assert.ThrowsAsync<ArgumentException>(act);
+        Assert.Null(exception);
     }
 
     [Theory]

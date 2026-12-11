@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading.Tasks;
+using VirtoCommerce.SqlQueries.Core.Exceptions;
 using VirtoCommerce.SqlQueries.Core.Models;
 using VirtoCommerce.SqlQueries.Core.Services;
 
@@ -9,9 +11,23 @@ namespace VirtoCommerce.SqlQueries.Tests.Fakes;
 internal sealed class RecordingSqlQueryService : ISqlQueryService
 {
     public List<SqlQuery> Saved { get; } = [];
+    public List<string> DisallowedConnectionStringNames { get; } = [];
 
     public Task SaveChangesAsync(IList<SqlQuery> models)
     {
+        foreach (var model in models)
+        {
+            if (model?.ConnectionStringName is null)
+            {
+                continue;
+            }
+
+            if (DisallowedConnectionStringNames.Contains(model.ConnectionStringName, StringComparer.OrdinalIgnoreCase))
+            {
+                throw new ConnectionStringValidationException($"Connection string '{model.ConnectionStringName}' is not available.");
+            }
+        }
+
         Saved.AddRange(models);
         return Task.CompletedTask;
     }
