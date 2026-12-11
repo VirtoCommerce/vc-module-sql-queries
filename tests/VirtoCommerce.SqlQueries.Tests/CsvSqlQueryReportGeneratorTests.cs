@@ -111,6 +111,19 @@ public class CsvSqlQueryReportGeneratorTests
         Assert.Equal("\"abc\"", lines[1]);
     }
 
+    [Fact]
+    public void GenerateReport_ContentStartsWithUtf8Bom()
+    {
+        var table = BuildTable(["Col"], ["v"]);
+
+        var report = new CsvSqlQueryReportGenerator().GenerateReport(table, new SqlQueryReportContext());
+
+        Assert.True(report.Content.Length >= 3);
+        Assert.Equal(0xEF, report.Content[0]);
+        Assert.Equal(0xBB, report.Content[1]);
+        Assert.Equal(0xBF, report.Content[2]);
+    }
+
     private static DataTable BuildTable(string[] columnNames, object[] rowValues)
     {
         var table = new DataTable();
@@ -126,7 +139,7 @@ public class CsvSqlQueryReportGeneratorTests
     private static string[] GenerateLines(DataTable table)
     {
         var report = new CsvSqlQueryReportGenerator().GenerateReport(table, new SqlQueryReportContext());
-        var text = Encoding.UTF8.GetString(report.Content);
+        var text = Encoding.UTF8.GetString(report.Content).TrimStart('﻿');
         return text.Split("\r\n", System.StringSplitOptions.RemoveEmptyEntries);
     }
 }

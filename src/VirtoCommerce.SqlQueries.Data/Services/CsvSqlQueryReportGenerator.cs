@@ -28,8 +28,11 @@ public class CsvSqlQueryReportGenerator : ISqlQueryReportGenerator
             stringBuilder.AppendLine(string.Join(",", fields));
         }
 
+        var preamble = Encoding.UTF8.GetPreamble();
+        var body = Encoding.UTF8.GetBytes(stringBuilder.ToString());
+
         var report = AbstractTypeFactory<SqlQueryReport>.TryCreateInstance();
-        report.Content = Encoding.UTF8.GetBytes(stringBuilder.ToString());
+        report.Content = [.. preamble, .. body];
         report.ContentType = ContentType;
 
         return report;
