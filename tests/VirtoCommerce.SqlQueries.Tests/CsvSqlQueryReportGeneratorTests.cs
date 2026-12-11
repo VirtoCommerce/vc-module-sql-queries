@@ -1,3 +1,4 @@
+using System;
 using System.Data;
 using System.Text;
 using VirtoCommerce.SqlQueries.Core.Models;
@@ -152,6 +153,39 @@ public class CsvSqlQueryReportGeneratorTests
         Assert.Equal(0xEF, report.Content[0]);
         Assert.Equal(0xBB, report.Content[1]);
         Assert.Equal(0xBF, report.Content[2]);
+    }
+
+    [Theory]
+    [InlineData(typeof(int), -100, "\"-100\"")]
+    [InlineData(typeof(long), -9_000_000_000L, "\"-9000000000\"")]
+    [InlineData(typeof(short), (short)-42, "\"-42\"")]
+    public void GenerateReport_NumericColumnStartingWithMinus_DoesNotPrefix(Type columnType, object value, string expected)
+    {
+        // Arrange — integer-like types format the same across cultures.
+        var table = new DataTable();
+        table.Columns.Add("Amount", columnType);
+        table.Rows.Add(value);
+
+        // Act
+        var lines = GenerateLines(table);
+
+        // Assert — the value keeps its minus sign for Excel to parse as a number.
+        Assert.Equal(expected, lines[1]);
+    }
+
+    [Fact]
+    public void GenerateReport_NonNumericColumnStartingWithMinus_StillPrefixes()
+    {
+        // Arrange — a string column that happens to carry a leading '-' still needs the formula guard.
+        var table = new DataTable();
+        table.Columns.Add("Code", typeof(string));
+        table.Rows.Add("-SUM(A1:A5)");
+
+        // Act
+        var lines = GenerateLines(table);
+
+        // Assert
+        Assert.Equal("\"'-SUM(A1:A5)\"", lines[1]);
     }
 
     private static DataTable BuildTable(string[] columnNames, object[] rowValues)

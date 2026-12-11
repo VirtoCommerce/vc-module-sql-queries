@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
+using VirtoCommerce.SqlQueries.Core.Exceptions;
 using VirtoCommerce.SqlQueries.Core.Models;
 using VirtoCommerce.SqlQueries.Core.Services;
 
@@ -23,7 +24,7 @@ internal sealed class RecordingSqlQueryService : ISqlQueryService
 
             if (DisallowedConnectionStringNames.Contains(model.ConnectionStringName, StringComparer.OrdinalIgnoreCase))
             {
-                throw new ArgumentException($"Connection string '{model.ConnectionStringName}' is not available.");
+                throw new ConnectionStringValidationException($"Connection string '{model.ConnectionStringName}' is not available.");
             }
         }
 

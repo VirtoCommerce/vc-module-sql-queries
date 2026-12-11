@@ -1,3 +1,4 @@
+using System;
 using System.Data;
 using System.Linq;
 using System.Text;
@@ -19,12 +20,19 @@ public class CsvSqlQueryReportGenerator : ISqlQueryReportGenerator
     {
         var stringBuilder = new StringBuilder();
 
-        var columnNames = table.Columns.Cast<DataColumn>().Select(column => EscapeField(column.ColumnName));
+        var columns = table.Columns.Cast<DataColumn>().ToArray();
+        var allowFormulaPrefix = new bool[columns.Length];
+        for (var i = 0; i < columns.Length; i++)
+        {
+            allowFormulaPrefix[i] = !IsNumericColumn(columns[i]);
+        }
+
+        var columnNames = columns.Select(column => EscapeField(column.ColumnName, allowFormulaPrefix: true));
         stringBuilder.AppendLine(string.Join(",", columnNames));
 
         foreach (DataRow row in table.Rows)
         {
-            var fields = row.ItemArray.Select(field => EscapeField(field?.ToString()));
+            var fields = row.ItemArray.Select((field, i) => EscapeField(field?.ToString(), allowFormulaPrefix[i]));
             stringBuilder.AppendLine(string.Join(",", fields));
         }
 
@@ -38,14 +46,21 @@ public class CsvSqlQueryReportGenerator : ISqlQueryReportGenerator
         return report;
     }
 
-    private static string EscapeField(string value)
+    protected virtual bool IsNumericColumn(DataColumn column)
+    {
+        return Type.GetTypeCode(Nullable.GetUnderlyingType(column.DataType) ?? column.DataType) is >= TypeCode.SByte and <= TypeCode.Decimal;
+    }
+
+    private static string EscapeField(string value, bool allowFormulaPrefix)
     {
         if (string.IsNullOrEmpty(value))
         {
             return "\"\"";
         }
 
-        var sanitized = FormulaStartCharacters.Contains(value[0]) ? "'" + value : value;
+        var sanitized = allowFormulaPrefix && FormulaStartCharacters.Contains(value[0])
+            ? "'" + value
+            : value;
         return "\"" + sanitized.Replace("\"", "\"\"") + "\"";
     }
 }

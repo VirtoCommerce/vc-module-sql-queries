@@ -14,6 +14,7 @@ using VirtoCommerce.Platform.Core.Settings;
 using VirtoCommerce.Platform.Data.GenericCrud;
 using VirtoCommerce.SqlQueries.Core;
 using VirtoCommerce.SqlQueries.Core.Events;
+using VirtoCommerce.SqlQueries.Core.Exceptions;
 using VirtoCommerce.SqlQueries.Core.Models;
 using VirtoCommerce.SqlQueries.Core.Services;
 using VirtoCommerce.SqlQueries.Data.Models;
@@ -73,11 +74,14 @@ public class SqlQueryService(
 
     protected virtual void ValidateConnectionStringPrefix(string connectionStringName)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(connectionStringName);
+        if (string.IsNullOrWhiteSpace(connectionStringName))
+        {
+            throw new ConnectionStringValidationException("Connection string name is required.");
+        }
 
         if (!connectionStringName.StartsWith(SqlQueryConnectionStringPrefix, StringComparison.OrdinalIgnoreCase))
         {
-            throw new ArgumentException($"Connection string '{connectionStringName}' is not available. Only names starting with '{SqlQueryConnectionStringPrefix}' are allowed.");
+            throw new ConnectionStringValidationException($"Connection string '{connectionStringName}' is not available. Only names starting with '{SqlQueryConnectionStringPrefix}' are allowed.");
         }
     }
 
@@ -86,7 +90,7 @@ public class SqlQueryService(
         var available = GetDatabaseInformation().ConnectionStringNames;
         if (!available.Contains(connectionStringName, StringComparer.OrdinalIgnoreCase))
         {
-            throw new ArgumentException($"Connection string '{connectionStringName}' is not available.");
+            throw new ConnectionStringValidationException($"Connection string '{connectionStringName}' is not available.");
         }
     }
 

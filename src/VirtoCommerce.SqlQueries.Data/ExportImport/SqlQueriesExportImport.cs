@@ -7,6 +7,7 @@ using Microsoft.Extensions.Logging;
 using Newtonsoft.Json;
 using VirtoCommerce.Platform.Core.Common;
 using VirtoCommerce.Platform.Core.ExportImport;
+using VirtoCommerce.SqlQueries.Core.Exceptions;
 using VirtoCommerce.SqlQueries.Core.Models;
 using VirtoCommerce.SqlQueries.Core.Services;
 
@@ -142,7 +143,7 @@ public sealed class SqlQueriesExportImport(
             await sqlQueryService.SaveChangesAsync(batch);
             return (batch.Count, 0);
         }
-        catch (ArgumentException)
+        catch (ConnectionStringValidationException)
         {
             var imported = 0;
             var skipped = 0;
@@ -154,7 +155,7 @@ public sealed class SqlQueriesExportImport(
                     await sqlQueryService.SaveChangesAsync([query]);
                     imported++;
                 }
-                catch (ArgumentException exception)
+                catch (ConnectionStringValidationException exception)
                 {
                     skipped++;
                     logger.LogWarning(
