@@ -9,9 +9,6 @@ namespace VirtoCommerce.SqlQueries.Data.Services;
 
 public class CsvSqlQueryReportGenerator : ISqlQueryReportGenerator
 {
-    // Characters that CSV consumers (Excel, LibreOffice) interpret as the start of a formula when they
-    // appear at the beginning of a cell. OWASP recommends prefixing any such cell with a single quote
-    // so the consumer renders it as plain text instead. See CWE-1236.
     private static readonly char[] FormulaStartCharacters = ['=', '+', '-', '@', '\t', '\r'];
 
     public string Format => "csv";

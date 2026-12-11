@@ -144,9 +144,6 @@ public sealed class SqlQueriesExportImport(
         }
         catch (ArgumentException)
         {
-            // At least one query in the batch failed connection-string validation. Replay the batch
-            // one by one so valid queries are still imported and each skipped query is logged with
-            // its reason.
             var imported = 0;
             var skipped = 0;
 
