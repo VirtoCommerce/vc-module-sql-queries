@@ -12,10 +12,13 @@ public class CsvSqlQueryReportGeneratorTests
     [Fact]
     public void GenerateReport_ReturnsCsvContentType()
     {
+        // Arrange
         var generator = new CsvSqlQueryReportGenerator();
 
+        // Act
         var report = generator.GenerateReport(new DataTable(), new SqlQueryReportContext());
 
+        // Assert
         Assert.Equal("text/csv", generator.ContentType);
         Assert.Equal(generator.ContentType, report.ContentType);
     }
@@ -23,10 +26,13 @@ public class CsvSqlQueryReportGeneratorTests
     [Fact]
     public void GenerateReport_SafeValues_QuotesEveryField()
     {
+        // Arrange
         var table = BuildTable(["Name", "Qty"], ["Widget", 5]);
 
+        // Act
         var lines = GenerateLines(table);
 
+        // Assert
         Assert.Equal("\"Name\",\"Qty\"", lines[0]);
         Assert.Equal("\"Widget\",\"5\"", lines[1]);
     }
@@ -40,10 +46,13 @@ public class CsvSqlQueryReportGeneratorTests
     [InlineData("\rCR")]
     public void GenerateReport_ValueStartsWithFormulaCharacter_PrefixesWithSingleQuote(string input)
     {
+        // Arrange
         var table = BuildTable(["Payload"], [input]);
 
+        // Act
         var lines = GenerateLines(table);
 
+        // Assert
         Assert.Equal($"\"'{input}\"", lines[1]);
     }
 
@@ -52,72 +61,93 @@ public class CsvSqlQueryReportGeneratorTests
     [InlineData("+LOOKUP")]
     public void GenerateReport_HeaderStartsWithFormulaCharacter_PrefixesWithSingleQuote(string header)
     {
+        // Arrange
         var table = BuildTable([header], ["x"]);
 
+        // Act
         var lines = GenerateLines(table);
 
+        // Assert
         Assert.Equal($"\"'{header}\"", lines[0]);
     }
 
     [Fact]
     public void GenerateReport_ValueContainsDoubleQuote_DoublesIt()
     {
+        // Arrange
         var table = BuildTable(["Note"], ["He said \"hi\""]);
 
+        // Act
         var lines = GenerateLines(table);
 
+        // Assert
         Assert.Equal("\"He said \"\"hi\"\"\"", lines[1]);
     }
 
     [Fact]
     public void GenerateReport_ValueContainsComma_IsEnclosedInQuotes()
     {
+        // Arrange
         var table = BuildTable(["Address"], ["Baker St, 221B"]);
 
+        // Act
         var lines = GenerateLines(table);
 
+        // Assert
         Assert.Equal("\"Baker St, 221B\"", lines[1]);
     }
 
     [Fact]
     public void GenerateReport_HeaderContainsComma_IsEnclosedInQuotes()
     {
+        // Arrange
         var table = BuildTable(["Col, A"], ["v"]);
 
+        // Act
         var lines = GenerateLines(table);
 
+        // Assert
         Assert.Equal("\"Col, A\"", lines[0]);
     }
 
     [Fact]
     public void GenerateReport_NullValue_WritesEmptyQuotedField()
     {
+        // Arrange
         var table = new DataTable();
         table.Columns.Add("Col", typeof(string));
         table.Rows.Add(new object[] { null });
 
+        // Act
         var lines = GenerateLines(table);
 
+        // Assert
         Assert.Equal("\"\"", lines[1]);
     }
 
     [Fact]
     public void GenerateReport_SafeValueStartingWithLetter_IsNotPrefixed()
     {
+        // Arrange
         var table = BuildTable(["Col"], ["abc"]);
 
+        // Act
         var lines = GenerateLines(table);
 
+        // Assert
         Assert.Equal("\"abc\"", lines[1]);
     }
 
     [Fact]
     public void GenerateReport_ContentStartsWithUtf8Bom()
     {
+        // Arrange
         var table = BuildTable(["Col"], ["v"]);
 
+        // Act
         var report = new CsvSqlQueryReportGenerator().GenerateReport(table, new SqlQueryReportContext());
 
+        // Assert
         Assert.True(report.Content.Length >= 3);
         Assert.Equal(0xEF, report.Content[0]);
         Assert.Equal(0xBB, report.Content[1]);
