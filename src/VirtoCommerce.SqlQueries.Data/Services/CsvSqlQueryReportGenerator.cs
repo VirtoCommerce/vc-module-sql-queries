@@ -9,6 +9,11 @@ namespace VirtoCommerce.SqlQueries.Data.Services;
 
 public class CsvSqlQueryReportGenerator : ISqlQueryReportGenerator
 {
+    // Characters that CSV consumers (Excel, LibreOffice) interpret as the start of a formula when they
+    // appear at the beginning of a cell. OWASP recommends prefixing any such cell with a single quote
+    // so the consumer renders it as plain text instead. See CWE-1236.
+    private static readonly char[] FormulaStartCharacters = ['=', '+', '-', '@', '\t', '\r'];
+
     public string Format => "csv";
     public string ContentType => "text/csv";
     public int Priority => 10;
@@ -17,14 +22,12 @@ public class CsvSqlQueryReportGenerator : ISqlQueryReportGenerator
     {
         var stringBuilder = new StringBuilder();
 
-        // Header
-        var columnNames = table.Columns.Cast<DataColumn>().Select(column => column.ColumnName);
+        var columnNames = table.Columns.Cast<DataColumn>().Select(column => EscapeField(column.ColumnName));
         stringBuilder.AppendLine(string.Join(",", columnNames));
 
-        // Rows
         foreach (DataRow row in table.Rows)
         {
-            var fields = row.ItemArray.Select(field => "\"" + (field?.ToString().Replace("\"", "\"\"") ?? "") + "\"");
+            var fields = row.ItemArray.Select(field => EscapeField(field?.ToString()));
             stringBuilder.AppendLine(string.Join(",", fields));
         }
 
@@ -33,5 +36,16 @@ public class CsvSqlQueryReportGenerator : ISqlQueryReportGenerator
         report.ContentType = ContentType;
 
         return report;
+    }
+
+    private static string EscapeField(string value)
+    {
+        if (string.IsNullOrEmpty(value))
+        {
+            return "\"\"";
+        }
+
+        var sanitized = FormulaStartCharacters.Contains(value[0]) ? "'" + value : value;
+        return "\"" + sanitized.Replace("\"", "\"\"") + "\"";
     }
 }

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
+using Microsoft.Extensions.Logging;
 using Newtonsoft.Json;
 using VirtoCommerce.Platform.Core.Common;
 using VirtoCommerce.Platform.Core.ExportImport;
@@ -14,7 +15,8 @@ namespace VirtoCommerce.SqlQueries.Data.ExportImport;
 public sealed class SqlQueriesExportImport(
     ISqlQueryService sqlQueryService,
     ISqlQuerySearchService sqlQuerySearchService,
-    JsonSerializer jsonSerializer)
+    JsonSerializer jsonSerializer,
+    ILogger<SqlQueriesExportImport> logger)
 {
     private const int BatchSize = 50;
 
@@ -96,7 +98,8 @@ public sealed class SqlQueriesExportImport(
             return;
         }
 
-        var processedCount = 0;
+        var importedCount = 0;
+        var skippedCount = 0;
         var batch = new List<SqlQuery>(BatchSize);
 
         while (await reader.ReadAsync() && reader.TokenType != JsonToken.EndArray)
@@ -113,24 +116,69 @@ public sealed class SqlQueriesExportImport(
 
             if (batch.Count >= BatchSize)
             {
-                await sqlQueryService.SaveChangesAsync(batch);
-                processedCount += batch.Count;
+                var (imported, skipped) = await SaveBatchAsync(batch);
+                importedCount += imported;
+                skippedCount += skipped;
                 batch.Clear();
 
-                progressInfo.Description = $"{processedCount} SQL queries have been imported";
-                progressInfo.ProcessedCount = processedCount;
-                progressCallback(progressInfo);
+                ReportProgress(progressInfo, progressCallback, importedCount, skippedCount);
             }
         }
 
         if (batch.Count > 0)
         {
-            await sqlQueryService.SaveChangesAsync(batch);
-            processedCount += batch.Count;
+            var (imported, skipped) = await SaveBatchAsync(batch);
+            importedCount += imported;
+            skippedCount += skipped;
 
-            progressInfo.Description = $"{processedCount} SQL queries have been imported";
-            progressInfo.ProcessedCount = processedCount;
-            progressCallback(progressInfo);
+            ReportProgress(progressInfo, progressCallback, importedCount, skippedCount);
         }
+    }
+
+    private async Task<(int Imported, int Skipped)> SaveBatchAsync(IList<SqlQuery> batch)
+    {
+        try
+        {
+            await sqlQueryService.SaveChangesAsync(batch);
+            return (batch.Count, 0);
+        }
+        catch (ArgumentException)
+        {
+            // At least one query in the batch failed connection-string validation. Replay the batch
+            // one by one so valid queries are still imported and each skipped query is logged with
+            // its reason.
+            var imported = 0;
+            var skipped = 0;
+
+            foreach (var query in batch)
+            {
+                try
+                {
+                    await sqlQueryService.SaveChangesAsync([query]);
+                    imported++;
+                }
+                catch (ArgumentException exception)
+                {
+                    skipped++;
+                    logger.LogWarning(
+                        "Skipped SQL query '{QueryName}' (Id={QueryId}, ConnectionStringName='{ConnectionStringName}') during platform import: {Reason}",
+                        query.Name ?? "<unnamed>",
+                        query.Id ?? "<new>",
+                        query.ConnectionStringName ?? "<null>",
+                        exception.Message);
+                }
+            }
+
+            return (imported, skipped);
+        }
+    }
+
+    private static void ReportProgress(ExportImportProgressInfo progressInfo, Action<ExportImportProgressInfo> progressCallback, int importedCount, int skippedCount)
+    {
+        progressInfo.Description = skippedCount == 0
+            ? $"{importedCount} SQL queries have been imported"
+            : $"{importedCount} SQL queries have been imported, {skippedCount} skipped (see warning log)";
+        progressInfo.ProcessedCount = importedCount + skippedCount;
+        progressCallback(progressInfo);
     }
 }
