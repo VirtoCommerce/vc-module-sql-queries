@@ -11,6 +11,10 @@ public class CsvSqlQueryReportGenerator : ISqlQueryReportGenerator
 {
     private static readonly char[] FormulaStartCharacters = ['=', '+', '-', '@', '\t', '\r'];
 
+    // RFC 4180 fixes the CSV record separator at CRLF, independent of the host OS. StringBuilder
+    // .AppendLine would otherwise emit "\n" on Linux and break consumers that split on "\r\n".
+    private const string RecordSeparator = "\r\n";
+
     public string Format => "csv";
     public string ContentType => "text/csv";
     public int Priority => 10;
@@ -27,12 +31,12 @@ public class CsvSqlQueryReportGenerator : ISqlQueryReportGenerator
         }
 
         var columnNames = columns.Select(column => EscapeField(column.ColumnName, allowFormulaPrefix: true));
-        stringBuilder.AppendLine(string.Join(",", columnNames));
+        stringBuilder.Append(string.Join(",", columnNames)).Append(RecordSeparator);
 
         foreach (DataRow row in table.Rows)
         {
             var fields = row.ItemArray.Select((field, i) => EscapeField(field?.ToString(), allowFormulaPrefix[i]));
-            stringBuilder.AppendLine(string.Join(",", fields));
+            stringBuilder.Append(string.Join(",", fields)).Append(RecordSeparator);
         }
 
         var preamble = Encoding.UTF8.GetPreamble();
