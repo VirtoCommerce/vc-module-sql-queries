@@ -4,6 +4,7 @@ using System.Linq;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using Newtonsoft.Json;
 using VirtoCommerce.SqlQueries.Data.ExportImport;
@@ -102,11 +103,70 @@ public class SqlQueriesExportImportTests
         Assert.Empty(logger.Entries);
     }
 
+    [Fact]
+    public async Task DoImportAsync_RealServiceValidation_SkipsLegacyAndPersistsPrefixed()
+    {
+        // Arrange
+        var service = CreateIntegrationService();
+        var logger = new RecordingLogger<SqlQueriesExportImport>();
+        var exportImport = new SqlQueriesExportImport(service, sqlQuerySearchService: null, JsonSerializer.CreateDefault(), logger);
+        using var inputStream = BuildImportStream($$"""
+            {
+              "SqlQueries": [
+                {"Name":"legacy","Id":"q-legacy","ConnectionStringName":"{{DisallowedConnectionStringName}}","Query":"SELECT 1"},
+                {"Name":"new","Id":"q-new","ConnectionStringName":"{{AllowedConnectionStringName}}","Query":"SELECT 2"}
+              ]
+            }
+            """);
+
+        // Act
+        await exportImport.DoImportAsync(inputStream, _ => { }, CancellationToken.None);
+
+        // Assert
+        var saved = Assert.Single(service.Saved);
+        Assert.Equal("q-new", saved.Id);
+        var warning = Assert.Single(logger.Entries);
+        Assert.Contains("legacy", warning.Message);
+        Assert.Contains(DisallowedConnectionStringName, warning.Message);
+    }
+
+    [Fact]
+    public async Task DoImportAsync_RealServiceValidation_PersistsPrefixedUnknownConnectionString()
+    {
+        // Arrange
+        var service = CreateIntegrationService();
+        var logger = new RecordingLogger<SqlQueriesExportImport>();
+        var exportImport = new SqlQueriesExportImport(service, sqlQuerySearchService: null, JsonSerializer.CreateDefault(), logger);
+        using var inputStream = BuildImportStream("""
+            {"SqlQueries":[{"Name":"restored","Id":"q-restored","ConnectionStringName":"SqlQueries.NotInConfig","Query":"SELECT 1"}]}
+            """);
+
+        // Act
+        await exportImport.DoImportAsync(inputStream, _ => { }, CancellationToken.None);
+
+        // Assert
+        var saved = Assert.Single(service.Saved);
+        Assert.Equal("q-restored", saved.Id);
+        Assert.Empty(logger.Entries);
+    }
+
     private static RecordingSqlQueryService CreateService()
     {
         var service = new RecordingSqlQueryService();
         service.DisallowedConnectionStringNames.Add(DisallowedConnectionStringName);
         return service;
+    }
+
+    private static ImportIntegrationSqlQueryService CreateIntegrationService()
+    {
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string>
+            {
+                [$"ConnectionStrings:{AllowedConnectionStringName}"] = "Server=test;",
+            })
+            .Build();
+
+        return new ImportIntegrationSqlQueryService(configuration);
     }
 
     private static MemoryStream BuildImportStream(string json)

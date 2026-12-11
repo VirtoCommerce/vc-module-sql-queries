@@ -59,7 +59,7 @@ public class SqlQueryService(
                 continue;
             }
 
-            ValidateConnectionStringName(model.ConnectionStringName);
+            ValidateConnectionStringPrefix(model.ConnectionStringName);
         }
 
         return base.BeforeSaveChanges(models);
@@ -67,13 +67,22 @@ public class SqlQueryService(
 
     protected virtual void ValidateConnectionStringName(string connectionStringName)
     {
+        ValidateConnectionStringPrefix(connectionStringName);
+        ValidateConnectionStringExists(connectionStringName);
+    }
+
+    protected virtual void ValidateConnectionStringPrefix(string connectionStringName)
+    {
         ArgumentException.ThrowIfNullOrWhiteSpace(connectionStringName);
 
         if (!connectionStringName.StartsWith(SqlQueryConnectionStringPrefix, StringComparison.OrdinalIgnoreCase))
         {
             throw new ArgumentException($"Connection string '{connectionStringName}' is not available. Only names starting with '{SqlQueryConnectionStringPrefix}' are allowed.");
         }
+    }
 
+    protected virtual void ValidateConnectionStringExists(string connectionStringName)
+    {
         var available = GetDatabaseInformation().ConnectionStringNames;
         if (!available.Contains(connectionStringName, StringComparer.OrdinalIgnoreCase))
         {

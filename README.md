@@ -174,7 +174,7 @@ SQL queries are included in the platform-wide backup and restore process.
 
 When you run a platform export, all SQL queries (Name, Description, Query text, Connection string name and Parameters) are serialized into the backup archive.
 
-On import, the queries are recreated or updated, preserving their identifiers, metadata and parameter definitions. Queries that reference a connection string outside the `SqlQueries.*` whitelist are skipped with a warning in the platform log; the rest of the import completes.
+On import, the queries are recreated or updated, preserving their identifiers, metadata and parameter definitions. Legacy queries whose connection string name does not start with `SqlQueries.` are skipped with a warning in the platform log; the rest of the import completes. Queries whose connection string name does start with `SqlQueries.` are persisted even if the exact name is not configured on the target host — they stay editable in the Admin UI so the name can be re-pointed before the first run.
 
 To run backup/restore:
 1. Open Virto Commerce Admin UI.
@@ -198,9 +198,11 @@ To migrate existing reports:
    newly added `SqlQueries.*` name.
 3. Save and verify the report runs.
 
-Platform import tolerates legacy exports: queries with a disallowed connection string are skipped
-with a warning, and the rest of the import completes. Re-point the skipped queries before
-re-importing if they are still needed.
+Platform import tolerates legacy exports: queries whose connection string name does not start
+with `SqlQueries.` are skipped with a warning, and the rest of the import completes. A query
+whose name starts with `SqlQueries.` but points at a connection not configured on the target host
+is still persisted, and the Admin UI lets you re-point it to a configured name before the first
+run. Re-point the skipped queries before re-importing if they are still needed.
 
 ## Documentation
 * [View on GitHub](https://github.com/VirtoCommerce/vc-module-sql-queries)

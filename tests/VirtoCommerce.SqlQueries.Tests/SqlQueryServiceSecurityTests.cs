@@ -124,18 +124,17 @@ public class SqlQueryServiceSecurityTests
     }
 
     [Fact]
-    public async Task SaveChangesAsync_UnknownSqlQueriesConnectionString_Throws()
+    public void ValidateConnectionStringPrefix_SqlQueriesPrefixWithUnknownName_DoesNotThrow()
     {
         // Arrange
         var connection = new RecordingDbConnection();
         var service = CreateService(connection);
-        var query = new SqlQuery { Query = "SELECT 1", ConnectionStringName = "SqlQueries.Unknown" };
 
         // Act
-        var act = () => service.SaveChangesAsync([query]);
+        var exception = Record.Exception(() => service.ValidateConnectionStringPrefixForTest("SqlQueries.Unknown"));
 
         // Assert
-        await Assert.ThrowsAsync<ArgumentException>(act);
+        Assert.Null(exception);
     }
 
     [Theory]
