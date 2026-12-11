@@ -11,14 +11,9 @@ internal sealed class ImportIntegrationSqlQueryService(IConfiguration configurat
 {
     public List<SqlQuery> Saved { get; } = [];
 
-    public override Task SaveChangesAsync(IList<SqlQuery> models)
+    public override async Task SaveChangesAsync(IList<SqlQuery> models)
     {
-        foreach (var model in models)
-        {
-            ValidateConnectionStringPrefix(model.ConnectionStringName);
-        }
-
+        await BeforeSaveChanges(models);
         Saved.AddRange(models);
-        return Task.CompletedTask;
     }
 }
