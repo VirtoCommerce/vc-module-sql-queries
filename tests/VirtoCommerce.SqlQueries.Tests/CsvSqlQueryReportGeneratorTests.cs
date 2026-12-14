@@ -169,14 +169,14 @@ public class CsvSqlQueryReportGeneratorTests
         // Act
         var lines = GenerateLines(table);
 
-        // Assert — the value keeps its minus sign for Excel to parse as a number.
+        // Assert
         Assert.Equal(expected, lines[1]);
     }
 
     [Fact]
     public void GenerateReport_NonNumericColumnStartingWithMinus_StillPrefixes()
     {
-        // Arrange — a string column that happens to carry a leading '-' still needs the formula guard.
+        // Arrange
         var table = new DataTable();
         table.Columns.Add("Code", typeof(string));
         table.Rows.Add("-SUM(A1:A5)");
