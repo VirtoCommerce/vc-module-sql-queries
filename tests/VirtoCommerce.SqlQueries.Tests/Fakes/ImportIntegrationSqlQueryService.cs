@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Configuration;
@@ -10,10 +11,17 @@ internal sealed class ImportIntegrationSqlQueryService(IConfiguration configurat
     : SqlQueryService(repositoryFactory: null, platformMemoryCache: null, eventPublisher: null, [new FakeReportGenerator()], configuration, settingsManager: null)
 {
     public List<SqlQuery> Saved { get; } = [];
+    public Exception ThrowOnSave { get; set; }
 
     public override async Task SaveChangesAsync(IList<SqlQuery> models)
     {
         await BeforeSaveChanges(models);
+
+        if (ThrowOnSave is not null)
+        {
+            throw ThrowOnSave;
+        }
+
         Saved.AddRange(models);
     }
 }

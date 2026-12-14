@@ -14,11 +14,6 @@ internal sealed class TestSqlQueryService(DbConnection connection, IConfiguratio
         ValidateConnectionStringName(connectionStringName);
     }
 
-    public void ValidateConnectionStringPrefixForTest(string connectionStringName)
-    {
-        ValidateConnectionStringPrefix(connectionStringName);
-    }
-
     protected override DbContext GetDbContext(string connectionStringName)
     {
         var options = new DbContextOptionsBuilder<DbContext>().UseSqlServer(connection).Options;

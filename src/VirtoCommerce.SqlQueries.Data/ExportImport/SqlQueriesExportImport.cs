@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
@@ -79,73 +80,55 @@ public sealed class SqlQueriesExportImport(
         cancellationToken.ThrowIfCancellationRequested();
 
         var progressInfo = new ExportImportProgressInfo();
+        var configuredConnections = new HashSet<string>(
+            sqlQueryService.GetDatabaseInformation().ConnectionStringNames,
+            StringComparer.OrdinalIgnoreCase);
 
         using var streamReader = new StreamReader(inputStream, leaveOpen: true);
         using var reader = new JsonTextReader(streamReader);
 
-        while (await reader.ReadAsync())
+        while (await reader.ReadAsync(cancellationToken))
         {
             if (reader.TokenType == JsonToken.PropertyName && reader.Value?.ToString() == "SqlQueries")
             {
-                await ImportSqlQueriesArrayAsync(reader, progressInfo, progressCallback, cancellationToken);
+                await ImportSqlQueriesArrayAsync(reader, progressInfo, progressCallback, configuredConnections, cancellationToken);
             }
         }
     }
 
-    private async Task ImportSqlQueriesArrayAsync(JsonTextReader reader, ExportImportProgressInfo progressInfo, Action<ExportImportProgressInfo> progressCallback, CancellationToken cancellationToken)
+    private async Task ImportSqlQueriesArrayAsync(JsonTextReader reader, ExportImportProgressInfo progressInfo, Action<ExportImportProgressInfo> progressCallback, HashSet<string> configuredConnections, CancellationToken cancellationToken)
     {
-        if (!await reader.ReadAsync() || reader.TokenType != JsonToken.StartArray)
-        {
-            return;
-        }
-
         var importedCount = 0;
         var skippedCount = 0;
-        var batch = new List<SqlQuery>(BatchSize);
 
-        while (await reader.ReadAsync() && reader.TokenType != JsonToken.EndArray)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-
-            var query = jsonSerializer.Deserialize<SqlQuery>(reader);
-            if (query == null)
+        await reader.DeserializeArrayWithPagingAsync<SqlQuery>(
+            jsonSerializer,
+            BatchSize,
+            async batch =>
             {
-                continue;
-            }
-
-            batch.Add(query);
-
-            if (batch.Count >= BatchSize)
-            {
-                var (imported, skipped) = await SaveBatchAsync(batch, cancellationToken);
-                importedCount += imported;
+                var persistable = batch.Where(q => q is not null).ToList();
+                var skipped = await SaveBatchAsync(persistable, progressInfo, configuredConnections, cancellationToken);
+                importedCount += persistable.Count - skipped;
                 skippedCount += skipped;
-                batch.Clear();
-
                 ReportProgress(progressInfo, progressCallback, importedCount, skippedCount);
-            }
-        }
-
-        if (batch.Count > 0)
-        {
-            var (imported, skipped) = await SaveBatchAsync(batch, cancellationToken);
-            importedCount += imported;
-            skippedCount += skipped;
-
-            ReportProgress(progressInfo, progressCallback, importedCount, skippedCount);
-        }
+            },
+            _ => { },
+            cancellationToken);
     }
 
-    private async Task<(int Imported, int Skipped)> SaveBatchAsync(IList<SqlQuery> batch, CancellationToken cancellationToken)
+    private async Task<int> SaveBatchAsync(IList<SqlQuery> batch, ExportImportProgressInfo progressInfo, HashSet<string> configuredConnections, CancellationToken cancellationToken)
     {
         try
         {
             await sqlQueryService.SaveChangesAsync(batch);
-            return (batch.Count, 0);
+            foreach (var query in batch)
+            {
+                NoteUnconfiguredConnection(query, progressInfo, configuredConnections);
+            }
+            return 0;
         }
         catch (ConnectionStringValidationException)
         {
-            var imported = 0;
             var skipped = 0;
 
             foreach (var query in batch)
@@ -155,21 +138,30 @@ public sealed class SqlQueriesExportImport(
                 try
                 {
                     await sqlQueryService.SaveChangesAsync([query]);
-                    imported++;
+                    NoteUnconfiguredConnection(query, progressInfo, configuredConnections);
                 }
                 catch (ConnectionStringValidationException exception)
                 {
                     skipped++;
+                    progressInfo.Errors.Add($"Warning. SQL query '{query.Name}' (Id={query.Id}) was skipped: {exception.Message}");
                     logger.LogWarning(
                         "Skipped SQL query '{QueryName}' (Id={QueryId}, ConnectionStringName='{ConnectionStringName}') during platform import: {Reason}",
-                        query.Name ?? "<unnamed>",
-                        query.Id ?? "<new>",
-                        query.ConnectionStringName ?? "<null>",
+                        query.Name,
+                        query.Id,
+                        query.ConnectionStringName,
                         exception.Message);
                 }
             }
 
-            return (imported, skipped);
+            return skipped;
+        }
+    }
+
+    private static void NoteUnconfiguredConnection(SqlQuery query, ExportImportProgressInfo progressInfo, HashSet<string> configuredConnections)
+    {
+        if (!configuredConnections.Contains(query.ConnectionStringName))
+        {
+            progressInfo.Errors.Add($"Warning. SQL query '{query.Name}' (Id={query.Id}) was imported, but connection string '{query.ConnectionStringName}' is not configured on this host. Re-point it in the Admin UI before the first run.");
         }
     }
 
@@ -177,7 +169,7 @@ public sealed class SqlQueriesExportImport(
     {
         progressInfo.Description = skippedCount == 0
             ? $"{importedCount} SQL queries have been imported"
-            : $"{importedCount} SQL queries have been imported, {skippedCount} skipped (see warning log)";
+            : $"{importedCount} SQL queries have been imported, {skippedCount} skipped (see import result)";
         progressInfo.ProcessedCount = importedCount + skippedCount;
         progressCallback(progressInfo);
     }
