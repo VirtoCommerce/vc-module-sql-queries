@@ -50,9 +50,10 @@ two non-negotiable rules that each host instance must satisfy before the module 
 ### 1. Only `SqlQueries.*` connection strings may be referenced
 
 Every saved report must reference a connection string whose name starts with the `SqlQueries.`
-prefix. The module validates this prefix on every save, platform import and report run; a report
-that references any other connection string (for example `VirtoCommerce`) is rejected with
-`HTTP 400 Bad Request`.
+prefix. The module validates this prefix on every save and on every report run; a report that
+references any other connection string (for example `VirtoCommerce`) is rejected with
+`HTTP 400 Bad Request`. During a platform import such a query is skipped and listed under the
+module in the import result; the rest of the import completes.
 
 ### 2. Each `SqlQueries.*` connection string MUST point to a read-only database user
 
@@ -174,7 +175,7 @@ SQL queries are included in the platform-wide backup and restore process.
 
 When you run a platform export, all SQL queries (Name, Description, Query text, Connection string name and Parameters) are serialized into the backup archive.
 
-On import, the queries are recreated or updated, preserving their identifiers, metadata and parameter definitions. Legacy queries whose connection string name does not start with `SqlQueries.` are skipped with a warning in the platform log; the rest of the import completes. Queries whose connection string name does start with `SqlQueries.` are persisted even if the exact name is not configured on the target host — they stay editable in the Admin UI so the name can be re-pointed before the first run.
+On import, the queries are recreated or updated, preserving their identifiers, metadata and parameter definitions. Legacy queries whose connection string name does not start with `SqlQueries.` are skipped and listed in the import result (one warning entry per query, visible under the module in the Admin UI); the rest of the import completes. Queries whose connection string name does start with `SqlQueries.` are persisted even if the exact name is not configured on the target host — they stay editable in the Admin UI so the name can be re-pointed before the first run.
 
 To run backup/restore:
 1. Open Virto Commerce Admin UI.
@@ -187,9 +188,11 @@ To run backup/restore:
 ### From `< 3.1010.0`
 
 Earlier versions did not restrict the connection string name used by a saved report. Starting with
-`3.1010.0`, every report must reference a connection string whose name starts with `SqlQueries.`
-and is present in the host configuration. Reports that still reference an unprefixed connection
-(for example `VirtoCommerce`) can no longer be saved or executed and return `HTTP 400 Bad Request`.
+`3.1010.0`, every report must reference a connection string whose name starts with `SqlQueries.`.
+Reports that still reference an unprefixed connection (for example `VirtoCommerce`) can no longer
+be saved or executed and return `HTTP 400 Bad Request`. Platform import tolerates such legacy
+entries by skipping them and listing them under the module in the import result, so the rest of
+the import still completes; see [Backup & Restore](#backup--restore) for the detailed rule.
 
 To migrate existing reports:
 1. Add a `SqlQueries.*` connection string pointing at the same database with a read-only account
@@ -198,11 +201,8 @@ To migrate existing reports:
    newly added `SqlQueries.*` name.
 3. Save and verify the report runs.
 
-Platform import tolerates legacy exports: queries whose connection string name does not start
-with `SqlQueries.` are skipped with a warning, and the rest of the import completes. A query
-whose name starts with `SqlQueries.` but points at a connection not configured on the target host
-is still persisted, and the Admin UI lets you re-point it to a configured name before the first
-run. Re-point the skipped queries before re-importing if they are still needed.
+If you restore a backup on a different host where legacy queries were skipped, re-point them on
+the source host (using the steps above) and re-export before re-importing.
 
 ## Documentation
 * [View on GitHub](https://github.com/VirtoCommerce/vc-module-sql-queries)

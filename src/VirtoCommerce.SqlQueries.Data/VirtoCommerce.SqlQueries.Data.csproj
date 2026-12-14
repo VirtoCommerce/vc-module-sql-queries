@@ -17,11 +17,6 @@
     <PackageReference Include="VirtoCommerce.Platform.Data.MySql" Version="3.1112.0" />
     <PackageReference Include="VirtoCommerce.Platform.Data.PostgreSql" Version="3.1112.0" />
     <PackageReference Include="VirtoCommerce.Platform.Data.SqlServer" Version="3.1112.0" />
-
-    <!-- Transitive override: align System.Security.Cryptography.Pkcs across the Platform.Data and -->
-    <!-- Platform.Data.SqlServer graphs (SqlServer pulls 10.0.16, Data still pulls 10.0.13). -->
-    <!-- Remove once the Platform packages converge on the same version. -->
-    <PackageReference Include="System.Security.Cryptography.Pkcs" Version="10.0.16" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\VirtoCommerce.SqlQueries.Core\VirtoCommerce.SqlQueries.Core.csproj" />
