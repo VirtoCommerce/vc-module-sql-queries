@@ -60,9 +60,14 @@ public class CsvSqlQueryReportGenerator : ISqlQueryReportGenerator
             return "\"\"";
         }
 
-        var sanitized = allowFormulaPrefix && value[0] is '=' or '+' or '-' or '@' or '\t' or '\r'
+        var sanitized = allowFormulaPrefix && IsFormulaStartCharacter(value[0])
             ? "'" + value
             : value;
         return "\"" + sanitized.Replace("\"", "\"\"") + "\"";
+    }
+
+    private static bool IsFormulaStartCharacter(char character)
+    {
+        return character is '=' or '+' or '-' or '@' or '\t' or '\r';
     }
 }
