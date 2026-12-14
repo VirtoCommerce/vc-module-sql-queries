@@ -117,7 +117,7 @@ public sealed class SqlQueriesExportImport(
 
             if (batch.Count >= BatchSize)
             {
-                var (imported, skipped) = await SaveBatchAsync(batch);
+                var (imported, skipped) = await SaveBatchAsync(batch, cancellationToken);
                 importedCount += imported;
                 skippedCount += skipped;
                 batch.Clear();
@@ -128,7 +128,7 @@ public sealed class SqlQueriesExportImport(
 
         if (batch.Count > 0)
         {
-            var (imported, skipped) = await SaveBatchAsync(batch);
+            var (imported, skipped) = await SaveBatchAsync(batch, cancellationToken);
             importedCount += imported;
             skippedCount += skipped;
 
@@ -136,7 +136,7 @@ public sealed class SqlQueriesExportImport(
         }
     }
 
-    private async Task<(int Imported, int Skipped)> SaveBatchAsync(IList<SqlQuery> batch)
+    private async Task<(int Imported, int Skipped)> SaveBatchAsync(IList<SqlQuery> batch, CancellationToken cancellationToken)
     {
         try
         {
@@ -150,6 +150,8 @@ public sealed class SqlQueriesExportImport(
 
             foreach (var query in batch)
             {
+                cancellationToken.ThrowIfCancellationRequested();
+
                 try
                 {
                     await sqlQueryService.SaveChangesAsync([query]);
