@@ -52,8 +52,8 @@ two non-negotiable rules that each host instance must satisfy before the module 
 Every saved report must reference a connection string whose name starts with the `SqlQueries.`
 prefix. The module validates this prefix on every save and on every report run; a report that
 references any other connection string (for example `VirtoCommerce`) is rejected with
-`HTTP 400 Bad Request`. During a platform import such a query is skipped and listed under the
-module in the import result; the rest of the import completes.
+`HTTP 400 Bad Request`. Platform import tolerates such legacy entries and completes; see
+[Backup & Restore](#backup--restore) for how the import reports them.
 
 ### 2. Each `SqlQueries.*` connection string MUST point to a read-only database user
 
@@ -175,7 +175,10 @@ SQL queries are included in the platform-wide backup and restore process.
 
 When you run a platform export, all SQL queries (Name, Description, Query text, Connection string name and Parameters) are serialized into the backup archive.
 
-On import, the queries are recreated or updated, preserving their identifiers, metadata and parameter definitions. Legacy queries whose connection string name does not start with `SqlQueries.` are skipped and listed in the import result (one warning entry per query, visible under the module in the Admin UI); the rest of the import completes. Queries whose connection string name does start with `SqlQueries.` are persisted even if the exact name is not configured on the target host — they stay editable in the Admin UI so the name can be re-pointed before the first run.
+On import, the queries are recreated or updated, preserving their identifiers, metadata and parameter definitions. The rest of the import always completes; two conditions add an entry under the module in the restore result (the restore UI shows the module closing with an "N error(s)" badge whenever any entries are present):
+
+- A legacy query whose connection string name does not start with `SqlQueries.` is skipped — one entry per query.
+- A `SqlQueries.*`-prefixed query whose exact connection string name is not configured on the target host is persisted (so the admin can re-point it in the Admin UI before the first run) — one entry per distinct missing name, summarising how many imported queries use it.
 
 To run backup/restore:
 1. Open Virto Commerce Admin UI.
@@ -191,8 +194,7 @@ Earlier versions did not restrict the connection string name used by a saved rep
 `3.1010.0`, every report must reference a connection string whose name starts with `SqlQueries.`.
 Reports that still reference an unprefixed connection (for example `VirtoCommerce`) can no longer
 be saved or executed and return `HTTP 400 Bad Request`. Platform import tolerates such legacy
-entries by skipping them and listing them under the module in the import result, so the rest of
-the import still completes; see [Backup & Restore](#backup--restore) for the detailed rule.
+entries and completes; see [Backup & Restore](#backup--restore) for how the import reports them.
 
 To migrate existing reports:
 1. Add a `SqlQueries.*` connection string pointing at the same database with a read-only account

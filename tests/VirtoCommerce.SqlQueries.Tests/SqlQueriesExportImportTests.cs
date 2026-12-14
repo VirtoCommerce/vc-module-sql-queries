@@ -1,11 +1,11 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Configuration;
-using Microsoft.Extensions.Logging.Abstractions;
 using Newtonsoft.Json;
 using VirtoCommerce.Platform.Core.ExportImport;
 using VirtoCommerce.SqlQueries.Data.ExportImport;
@@ -43,17 +43,51 @@ public class SqlQueriesExportImportTests
         var saved = Assert.Single(service.Saved);
         Assert.Equal("q-new", saved.Id);
         var error = Assert.Single(lastProgress.Errors);
-        Assert.Contains("q-legacy", error);
-        Assert.Contains("legacy", error);
+        Assert.StartsWith("Warning. SQL query 'legacy' (Id=q-legacy) was skipped: ", error);
+        Assert.Contains(DisallowedConnectionStringName, error);
     }
 
     [Fact]
-    public async Task DoImportAsync_PrefixedButUnconfigured_PersistsAndWarnsInImportResult()
+    public async Task DoImportAsync_PrefixedButUnconfigured_PersistsAndNotesConnectionInImportResult()
     {
         // Arrange
         var (service, importer) = CreateImporter();
         using var inputStream = BuildImportStream($$"""
-            {"SqlQueries":[{"Name":"restored","Id":"q-restored","ConnectionStringName":"{{UnconfiguredConnectionStringName}}","Query":"SELECT 1"}]}
+            {
+              "SqlQueries": [
+                {"Name":"r1","Id":"q-r1","ConnectionStringName":"{{UnconfiguredConnectionStringName}}","Query":"SELECT 1"},
+                {"Name":"r2","Id":"q-r2","ConnectionStringName":"{{UnconfiguredConnectionStringName}}","Query":"SELECT 2"}
+              ]
+            }
+            """);
+        ExportImportProgressInfo lastProgress = null;
+
+        // Act
+        await importer.DoImportAsync(inputStream, p => lastProgress = p, CancellationToken.None);
+
+        // Assert
+        Assert.Equal(2, service.Saved.Count);
+        var note = Assert.Single(lastProgress.Errors);
+        Assert.Equal(
+            $"Warning. Connection string '{UnconfiguredConnectionStringName}' is not configured on this host; " +
+            "2 imported queries use it. Re-point them in the Admin UI before the first run.",
+            note);
+    }
+
+    [Fact]
+    public async Task DoImportAsync_LegacyAndUnconfiguredMix_SkipsLegacyAndNotesUnconfigured()
+    {
+        // Arrange — the legacy query trips the batch save, forcing the per-item retry. The retry must
+        // persist the prefixed-but-unconfigured one, and the post-array aggregation must note its
+        // connection string exactly once.
+        var (service, importer) = CreateImporter();
+        using var inputStream = BuildImportStream($$"""
+            {
+              "SqlQueries": [
+                {"Name":"legacy","Id":"q-legacy","ConnectionStringName":"{{DisallowedConnectionStringName}}","Query":"SELECT 1"},
+                {"Name":"restored","Id":"q-restored","ConnectionStringName":"{{UnconfiguredConnectionStringName}}","Query":"SELECT 2"}
+              ]
+            }
             """);
         ExportImportProgressInfo lastProgress = null;
 
@@ -63,10 +97,12 @@ public class SqlQueriesExportImportTests
         // Assert
         var saved = Assert.Single(service.Saved);
         Assert.Equal("q-restored", saved.Id);
-        var warning = Assert.Single(lastProgress.Errors);
-        Assert.Contains("q-restored", warning);
-        Assert.Contains(UnconfiguredConnectionStringName, warning);
-        Assert.Contains("not configured", warning);
+        Assert.Equal(2, lastProgress.Errors.Count);
+        Assert.Contains(lastProgress.Errors, e => e.StartsWith("Warning. SQL query 'legacy' (Id=q-legacy) was skipped: ")
+            && e.Contains(DisallowedConnectionStringName));
+        Assert.Contains(lastProgress.Errors, e => e.StartsWith(
+            $"Warning. Connection string '{UnconfiguredConnectionStringName}' is not configured on this host; " +
+            "1 imported query uses it."));
     }
 
     [Fact]
@@ -86,9 +122,9 @@ public class SqlQueriesExportImportTests
     }
 
     [Fact]
-    public async Task DoImportAsync_FullBatchWithLegacyFirst_SkipsOneAndPersistsRest()
+    public async Task DoImportAsync_FullBatchWithLegacyFirst_SkipsOneAndReportsSummary()
     {
-        // Arrange — 51 queries forces one full BatchSize=50 batch (with the legacy entry) plus a one-query tail.
+        // Arrange — 51 queries force one full BatchSize=50 batch (with the legacy entry) plus a one-query tail.
         const int totalQueries = 51;
         var (service, importer) = CreateImporter();
         var queries = new List<string>(totalQueries)
@@ -100,33 +136,43 @@ public class SqlQueriesExportImportTests
             queries.Add($$"""{"Name":"q{{i}}","Id":"q-{{i}}","ConnectionStringName":"{{AllowedConnectionStringName}}","Query":"SELECT {{i}}"}""");
         }
         using var inputStream = BuildImportStream($$"""{"SqlQueries":[{{string.Join(",", queries)}}]}""");
-        ExportImportProgressInfo lastProgress = null;
+        var progressCalls = new List<(string Description, long ProcessedCount)>();
 
         // Act
-        await importer.DoImportAsync(inputStream, p => lastProgress = p, CancellationToken.None);
+        await importer.DoImportAsync(inputStream, p => progressCalls.Add((p.Description, p.ProcessedCount)), CancellationToken.None);
 
-        // Assert
+        // Assert — the save count, the per-batch split (the arrange comment), and the summary text/count.
         Assert.Equal(totalQueries - 1, service.Saved.Count);
         Assert.DoesNotContain(service.Saved, s => s.Id == "q-legacy");
-        var error = Assert.Single(lastProgress.Errors);
-        Assert.Contains("q-legacy", error);
+        Assert.Equal(2, progressCalls.Count);
+        var lastCall = progressCalls[^1];
+        Assert.Equal("50 SQL queries have been imported, 1 skipped (see import result)", lastCall.Description);
+        Assert.Equal(totalQueries, lastCall.ProcessedCount);
     }
 
     [Fact]
-    public async Task DoImportAsync_NonValidationArgumentException_IsNotCaught()
+    public async Task DoImportAsync_NonValidationArgumentExceptionOnBatch_BubblesWithoutPerItemRetry()
     {
-        // Arrange
+        // Arrange — the fake throws ArgumentException only for the multi-item batch call; a widened outer
+        // catch would catch it, retry one-by-one, and persist both queries. The narrow catch bubbles instead.
         var (service, importer) = CreateImporter();
         service.ThrowOnSave = new ArgumentException("boom");
-        using var inputStream = BuildImportStream($$"""{"SqlQueries":[{"Name":"q","ConnectionStringName":"{{AllowedConnectionStringName}}","Query":"SELECT 1"}]}""");
+        service.ThrowWhen = models => models.Count > 1;
+        using var inputStream = BuildImportStream($$"""
+            {
+              "SqlQueries": [
+                {"Name":"a","Id":"q-a","ConnectionStringName":"{{AllowedConnectionStringName}}","Query":"SELECT 1"},
+                {"Name":"b","Id":"q-b","ConnectionStringName":"{{AllowedConnectionStringName}}","Query":"SELECT 2"}
+              ]
+            }
+            """);
 
         // Act
         var exception = await Assert.ThrowsAsync<ArgumentException>(
             () => importer.DoImportAsync(inputStream, _ => { }, CancellationToken.None));
 
         // Assert
-        Assert.Equal("boom", exception.Message);
-        Assert.Empty(service.Saved);
+        Assert.Same(service.ThrowOnSave, exception);
     }
 
     private static (ImportIntegrationSqlQueryService Service, SqlQueriesExportImport Importer) CreateImporter()
@@ -142,8 +188,7 @@ public class SqlQueriesExportImportTests
         var importer = new SqlQueriesExportImport(
             service,
             sqlQuerySearchService: null,
-            JsonSerializer.CreateDefault(),
-            NullLogger<SqlQueriesExportImport>.Instance);
+            JsonSerializer.CreateDefault());
         return (service, importer);
     }
 

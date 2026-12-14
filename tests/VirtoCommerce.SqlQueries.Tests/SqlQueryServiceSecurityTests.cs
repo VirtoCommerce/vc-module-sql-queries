@@ -143,6 +143,27 @@ public class SqlQueryServiceSecurityTests
     }
 
     [Fact]
+    public async Task SaveChangesAsync_PrefixedButUnconfiguredConnectionString_Succeeds()
+    {
+        // Arrange — save validates only the prefix; the "exists in configuration" check is for run time.
+        // This keeps platform restore able to persist a backup whose SqlQueries.* names are not yet on the target host.
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string>
+            {
+                [$"ConnectionStrings:{AllowedConnectionStringName}"] = "Server=test;",
+            })
+            .Build();
+        var service = new ImportIntegrationSqlQueryService(configuration);
+        var query = new SqlQuery { Query = "SELECT 1", ConnectionStringName = "SqlQueries.NotInConfig" };
+
+        // Act
+        await service.SaveChangesAsync([query]);
+
+        // Assert
+        Assert.Same(query, Assert.Single(service.Saved));
+    }
+
+    [Fact]
     public void ValidateConnectionStringName_AllowedName_DoesNotThrow()
     {
         // Arrange

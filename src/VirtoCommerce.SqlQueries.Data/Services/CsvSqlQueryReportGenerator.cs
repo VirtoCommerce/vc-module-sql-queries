@@ -14,7 +14,7 @@ public class CsvSqlQueryReportGenerator : ISqlQueryReportGenerator
     // .AppendLine would otherwise emit "\n" on Linux and break consumers that split on "\r\n".
     private const string RecordSeparator = "\r\n";
 
-    private static readonly SearchValues<char> FormulaStartCharacters =
+    private static readonly SearchValues<char> DefaultFormulaStartCharacters =
         SearchValues.Create(['=', '+', '-', '@', '\t', '\r']);
 
     public string Format => "csv";
@@ -27,14 +27,14 @@ public class CsvSqlQueryReportGenerator : ISqlQueryReportGenerator
         WritePreamble(stringBuilder);
 
         var columns = table.Columns.Cast<DataColumn>().ToArray();
-        var allowFormulaPrefix = columns.Select(column => !IsNumericColumn(column)).ToArray();
+        var neutralizeFormula = columns.Select(column => !IsNumericColumn(column)).ToArray();
 
-        var columnNames = columns.Select(column => EscapeField(column.ColumnName, allowFormulaPrefix: true));
+        var columnNames = columns.Select(column => EscapeField(column.ColumnName, neutralizeFormula: true));
         stringBuilder.AppendJoin(',', columnNames).Append(RecordSeparator);
 
         foreach (DataRow row in table.Rows)
         {
-            var fields = row.ItemArray.Select((field, i) => EscapeField(field?.ToString(), allowFormulaPrefix[i]));
+            var fields = row.ItemArray.Select((field, i) => EscapeField(field?.ToString(), neutralizeFormula[i]));
             stringBuilder.AppendJoin(',', fields).Append(RecordSeparator);
         }
 
@@ -57,21 +57,21 @@ public class CsvSqlQueryReportGenerator : ISqlQueryReportGenerator
         return column.IsNumeric();
     }
 
-    protected virtual string EscapeField(string value, bool allowFormulaPrefix)
+    protected virtual bool IsFormulaStartCharacter(char character)
+    {
+        return DefaultFormulaStartCharacters.Contains(character);
+    }
+
+    private string EscapeField(string value, bool neutralizeFormula)
     {
         if (string.IsNullOrEmpty(value))
         {
             return "\"\"";
         }
 
-        var sanitized = allowFormulaPrefix && IsFormulaStartCharacter(value[0])
+        var sanitized = neutralizeFormula && IsFormulaStartCharacter(value[0])
             ? "'" + value
             : value;
         return "\"" + sanitized.Replace("\"", "\"\"") + "\"";
-    }
-
-    private static bool IsFormulaStartCharacter(char character)
-    {
-        return FormulaStartCharacters.Contains(character);
     }
 }

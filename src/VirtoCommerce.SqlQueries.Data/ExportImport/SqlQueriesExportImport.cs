@@ -4,7 +4,6 @@ using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
-using Microsoft.Extensions.Logging;
 using Newtonsoft.Json;
 using VirtoCommerce.Platform.Core.Common;
 using VirtoCommerce.Platform.Core.ExportImport;
@@ -17,8 +16,7 @@ namespace VirtoCommerce.SqlQueries.Data.ExportImport;
 public sealed class SqlQueriesExportImport(
     ISqlQueryService sqlQueryService,
     ISqlQuerySearchService sqlQuerySearchService,
-    JsonSerializer jsonSerializer,
-    ILogger<SqlQueriesExportImport> logger)
+    JsonSerializer jsonSerializer)
 {
     private const int BatchSize = 50;
 
@@ -91,14 +89,21 @@ public sealed class SqlQueriesExportImport(
         {
             if (reader.TokenType == JsonToken.PropertyName && reader.Value?.ToString() == "SqlQueries")
             {
-                await ImportSqlQueriesArrayAsync(reader, progressInfo, progressCallback, configuredConnections, cancellationToken);
+                var imported = await ImportSqlQueriesArrayAsync(reader, progressInfo, progressCallback, cancellationToken);
+
+                var errorsBefore = progressInfo.Errors.Count;
+                NoteUnconfiguredConnections(imported, configuredConnections, progressInfo);
+                if (progressInfo.Errors.Count > errorsBefore)
+                {
+                    progressCallback(progressInfo);
+                }
             }
         }
     }
 
-    private async Task ImportSqlQueriesArrayAsync(JsonTextReader reader, ExportImportProgressInfo progressInfo, Action<ExportImportProgressInfo> progressCallback, HashSet<string> configuredConnections, CancellationToken cancellationToken)
+    private async Task<List<SqlQuery>> ImportSqlQueriesArrayAsync(JsonTextReader reader, ExportImportProgressInfo progressInfo, Action<ExportImportProgressInfo> progressCallback, CancellationToken cancellationToken)
     {
-        var importedCount = 0;
+        var imported = new List<SqlQuery>();
         var skippedCount = 0;
 
         await reader.DeserializeArrayWithPagingAsync<SqlQuery>(
@@ -107,29 +112,27 @@ public sealed class SqlQueriesExportImport(
             async batch =>
             {
                 var persistable = batch.Where(q => q is not null).ToList();
-                var skipped = await SaveBatchAsync(persistable, progressInfo, configuredConnections, cancellationToken);
-                importedCount += persistable.Count - skipped;
-                skippedCount += skipped;
-                ReportProgress(progressInfo, progressCallback, importedCount, skippedCount);
+                var saved = await SaveBatchAsync(persistable, progressInfo, cancellationToken);
+                imported.AddRange(saved);
+                skippedCount += persistable.Count - saved.Count;
+                ReportProgress(progressInfo, progressCallback, imported.Count, skippedCount);
             },
             _ => { },
             cancellationToken);
+
+        return imported;
     }
 
-    private async Task<int> SaveBatchAsync(IList<SqlQuery> batch, ExportImportProgressInfo progressInfo, HashSet<string> configuredConnections, CancellationToken cancellationToken)
+    private async Task<IList<SqlQuery>> SaveBatchAsync(IList<SqlQuery> batch, ExportImportProgressInfo progressInfo, CancellationToken cancellationToken)
     {
         try
         {
             await sqlQueryService.SaveChangesAsync(batch);
-            foreach (var query in batch)
-            {
-                NoteUnconfiguredConnection(query, progressInfo, configuredConnections);
-            }
-            return 0;
+            return batch;
         }
         catch (ConnectionStringValidationException)
         {
-            var skipped = 0;
+            var saved = new List<SqlQuery>(batch.Count);
 
             foreach (var query in batch)
             {
@@ -138,30 +141,32 @@ public sealed class SqlQueriesExportImport(
                 try
                 {
                     await sqlQueryService.SaveChangesAsync([query]);
-                    NoteUnconfiguredConnection(query, progressInfo, configuredConnections);
+                    saved.Add(query);
                 }
                 catch (ConnectionStringValidationException exception)
                 {
-                    skipped++;
                     progressInfo.Errors.Add($"Warning. SQL query '{query.Name}' (Id={query.Id}) was skipped: {exception.Message}");
-                    logger.LogWarning(
-                        "Skipped SQL query '{QueryName}' (Id={QueryId}, ConnectionStringName='{ConnectionStringName}') during platform import: {Reason}",
-                        query.Name,
-                        query.Id,
-                        query.ConnectionStringName,
-                        exception.Message);
                 }
             }
 
-            return skipped;
+            return saved;
         }
     }
 
-    private static void NoteUnconfiguredConnection(SqlQuery query, ExportImportProgressInfo progressInfo, HashSet<string> configuredConnections)
+    private static void NoteUnconfiguredConnections(IEnumerable<SqlQuery> imported, HashSet<string> configuredConnections, ExportImportProgressInfo progressInfo)
     {
-        if (!configuredConnections.Contains(query.ConnectionStringName))
+        var groups = imported
+            .GroupBy(q => q.ConnectionStringName, StringComparer.OrdinalIgnoreCase)
+            .Where(g => !configuredConnections.Contains(g.Key))
+            .OrderBy(g => g.Key, StringComparer.OrdinalIgnoreCase);
+
+        foreach (var group in groups)
         {
-            progressInfo.Errors.Add($"Warning. SQL query '{query.Name}' (Id={query.Id}) was imported, but connection string '{query.ConnectionStringName}' is not configured on this host. Re-point it in the Admin UI before the first run.");
+            var count = group.Count();
+            var queryWord = count == 1 ? "query uses" : "queries use";
+            progressInfo.Errors.Add(
+                $"Warning. Connection string '{group.Key}' is not configured on this host; " +
+                $"{count} imported {queryWord} it. Re-point them in the Admin UI before the first run.");
         }
     }
 

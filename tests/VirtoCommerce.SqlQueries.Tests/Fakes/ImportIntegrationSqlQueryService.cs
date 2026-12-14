@@ -12,12 +12,13 @@ internal sealed class ImportIntegrationSqlQueryService(IConfiguration configurat
 {
     public List<SqlQuery> Saved { get; } = [];
     public Exception ThrowOnSave { get; set; }
+    public Func<IList<SqlQuery>, bool> ThrowWhen { get; set; }
 
     public override async Task SaveChangesAsync(IList<SqlQuery> models)
     {
         await BeforeSaveChanges(models);
 
-        if (ThrowOnSave is not null)
+        if (ThrowOnSave is not null && (ThrowWhen is null || ThrowWhen(models)))
         {
             throw ThrowOnSave;
         }
