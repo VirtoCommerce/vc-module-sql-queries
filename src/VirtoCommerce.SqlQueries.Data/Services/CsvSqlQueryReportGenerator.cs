@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Data;
 using System.Linq;
 using System.Text;
@@ -12,6 +13,9 @@ public class CsvSqlQueryReportGenerator : ISqlQueryReportGenerator
     // RFC 4180 fixes the CSV record separator at CRLF, independent of the host OS. StringBuilder
     // .AppendLine would otherwise emit "\n" on Linux and break consumers that split on "\r\n".
     private const string RecordSeparator = "\r\n";
+
+    private static readonly SearchValues<char> FormulaStartCharacters =
+        SearchValues.Create(['=', '+', '-', '@', '\t', '\r']);
 
     public string Format => "csv";
     public string ContentType => "text/csv";
@@ -68,6 +72,6 @@ public class CsvSqlQueryReportGenerator : ISqlQueryReportGenerator
 
     private static bool IsFormulaStartCharacter(char character)
     {
-        return character is '=' or '+' or '-' or '@' or '\t' or '\r';
+        return FormulaStartCharacters.Contains(character);
     }
 }
