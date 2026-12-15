@@ -141,7 +141,7 @@ public class SqlQueriesExportImportTests
         // Act
         await importer.DoImportAsync(inputStream, p => progressCalls.Add((p.Description, p.ProcessedCount)), CancellationToken.None);
 
-        // Assert — the save count, the per-batch split (the arrange comment), and the summary text/count.
+        // Assert
         Assert.Equal(totalQueries - 1, service.Saved.Count);
         Assert.DoesNotContain(service.Saved, s => s.Id == "q-legacy");
         Assert.Equal(2, progressCalls.Count);

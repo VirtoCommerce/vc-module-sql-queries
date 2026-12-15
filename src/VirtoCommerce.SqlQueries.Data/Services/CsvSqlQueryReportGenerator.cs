@@ -27,14 +27,14 @@ public class CsvSqlQueryReportGenerator : ISqlQueryReportGenerator
         WritePreamble(stringBuilder);
 
         var columns = table.Columns.Cast<DataColumn>().ToArray();
-        var neutralizeFormula = columns.Select(column => !IsNumericColumn(column)).ToArray();
+        var neutralizePerColumn = columns.Select(column => !IsNumericColumn(column)).ToArray();
 
         var columnNames = columns.Select(column => EscapeField(column.ColumnName, neutralizeFormula: true));
         stringBuilder.AppendJoin(',', columnNames).Append(RecordSeparator);
 
         foreach (DataRow row in table.Rows)
         {
-            var fields = row.ItemArray.Select((field, i) => EscapeField(field?.ToString(), neutralizeFormula[i]));
+            var fields = row.ItemArray.Select((field, i) => EscapeField(field?.ToString(), neutralizePerColumn[i]));
             stringBuilder.AppendJoin(',', fields).Append(RecordSeparator);
         }
 
