@@ -123,7 +123,7 @@ public sealed class SqlQueriesExportImport(
         return imported;
     }
 
-    private async Task<IList<SqlQuery>> SaveBatchAsync(IList<SqlQuery> batch, ExportImportProgressInfo progressInfo, CancellationToken cancellationToken)
+    private async Task<List<SqlQuery>> SaveBatchAsync(List<SqlQuery> batch, ExportImportProgressInfo progressInfo, CancellationToken cancellationToken)
     {
         try
         {
