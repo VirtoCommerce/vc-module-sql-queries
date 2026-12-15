@@ -119,6 +119,8 @@ The module registers the following permissions:
   
 Assign these permissions to appropriate roles/users to manage access.
 
+`POST api/sql-queries` (`sql-queries:create`) always creates a new query: an Id in the body is ignored. `PUT api/sql-queries` (`sql-queries:update`) changes an existing query only and returns 404 for an unknown or empty Id.
+
 ## Claude Code skills
 
 This repo ships two project-scoped [Claude Code](https://claude.com/claude-code) skills under
