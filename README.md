@@ -42,6 +42,38 @@ This module is designed to empower administrators and developers by providing a 
 1. Grant 'sql-queries:access' and  'sql-queries:read' to other employees.
 2. Run report
 
+## Security requirements
+
+Reports are user-authored SQL that runs against a configured connection string. The module enforces
+two non-negotiable rules that each host instance must satisfy before the module can be used safely.
+
+### 1. Only `SqlQueries.*` connection strings may be referenced
+
+Every saved report must reference a connection string whose name starts with the `SqlQueries.`
+prefix. The module validates this prefix on every save and on every report run; a report that
+references any other connection string (for example `VirtoCommerce`) is rejected with
+`HTTP 400 Bad Request`. Platform import tolerates such legacy entries and completes; see
+[Backup & Restore](#backup--restore) for how the import reports them.
+
+### 2. Each `SqlQueries.*` connection string MUST point to a read-only database user
+
+The module wraps every report execution in a transaction that is rolled back in a `finally` block.
+The transaction boundary does not cover statements that commit on their own — for example DDL on
+MySQL commits implicitly, and an explicit `COMMIT`/`ROLLBACK` inside the query text ends the
+ambient transaction. The database account itself is therefore the only reliable boundary against
+unintended writes.
+
+Provision a dedicated read-only account for each `SqlQueries.*` connection string:
+
+* **SQL Server:** grant only `SELECT` (and, where needed, `VIEW DEFINITION`); do not add the
+  account to `db_datawriter`, `db_ddladmin` or `db_owner`.
+* **PostgreSQL:** `GRANT USAGE` on the schema and `GRANT SELECT` on the required tables/views;
+  never `INSERT/UPDATE/DELETE` or ownership.
+* **MySQL:** `GRANT SELECT` on the required schema; do not grant `INSERT/UPDATE/DELETE`,
+  `CREATE/ALTER/DROP` or `FILE`.
+
+The module cannot verify the account privileges itself; this is a host responsibility.
+
 ## Sample reports
 
 ### Business Report SQL Query: Monthly Order Summary per Store
@@ -143,13 +175,36 @@ SQL queries are included in the platform-wide backup and restore process.
 
 When you run a platform export, all SQL queries (Name, Description, Query text, Connection string name and Parameters) are serialized into the backup archive.
 
-On import, the queries are recreated or updated, preserving their identifiers, metadata and parameter definitions.
+On import, the queries are recreated or updated, preserving their identifiers, metadata and parameter definitions. The rest of the import always completes; two conditions add an entry under the module in the restore result (the restore UI shows the module closing with an "N error(s)" badge whenever any entries are present):
+
+- A legacy query whose connection string name does not start with `SqlQueries.` is skipped — one entry per query.
+- A `SqlQueries.*`-prefixed query whose exact connection string name is not configured on the target host is persisted (so the admin can re-point it in the Admin UI before the first run) — one entry per distinct missing name, summarising how many imported queries use it.
 
 To run backup/restore:
 1. Open Virto Commerce Admin UI.
 1. Navigate to **Settings → Platform → Export** (or **Import**).
 1. Ensure **Sql Queries** module is selected in the module list.
 1. Run the export/import process.
+
+## Upgrade notes
+
+### From `< 3.1010.0`
+
+Earlier versions did not restrict the connection string name used by a saved report. Starting with
+`3.1010.0`, every report must reference a connection string whose name starts with `SqlQueries.`.
+Reports that still reference an unprefixed connection (for example `VirtoCommerce`) can no longer
+be saved or executed and return `HTTP 400 Bad Request`. Platform import tolerates such legacy
+entries and completes; see [Backup & Restore](#backup--restore) for how the import reports them.
+
+To migrate existing reports:
+1. Add a `SqlQueries.*` connection string pointing at the same database with a read-only account
+   (see [Security requirements](#security-requirements) above).
+2. Open each affected report in the Admin UI and change its **Connection string name** to the
+   newly added `SqlQueries.*` name.
+3. Save and verify the report runs.
+
+If you restore a backup on a different host where legacy queries were skipped, re-point them on
+the source host (using the steps above) and re-export before re-importing.
 
 ## Documentation
 * [View on GitHub](https://github.com/VirtoCommerce/vc-module-sql-queries)

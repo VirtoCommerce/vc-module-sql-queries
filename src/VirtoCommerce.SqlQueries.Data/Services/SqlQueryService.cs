@@ -7,6 +7,8 @@ using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using VirtoCommerce.Platform.Core.Caching;
 using VirtoCommerce.Platform.Core.Common;
 using VirtoCommerce.Platform.Core.Events;
@@ -14,6 +16,7 @@ using VirtoCommerce.Platform.Core.Settings;
 using VirtoCommerce.Platform.Data.GenericCrud;
 using VirtoCommerce.SqlQueries.Core;
 using VirtoCommerce.SqlQueries.Core.Events;
+using VirtoCommerce.SqlQueries.Core.Exceptions;
 using VirtoCommerce.SqlQueries.Core.Models;
 using VirtoCommerce.SqlQueries.Core.Services;
 using VirtoCommerce.SqlQueries.Data.Models;
@@ -27,10 +30,12 @@ public class SqlQueryService(
     IEventPublisher eventPublisher,
     IEnumerable<ISqlQueryReportGenerator> generators,
     IConfiguration configuration,
-    ISettingsManager settingsManager)
+    ISettingsManager settingsManager,
+    ILogger<SqlQueryService> logger)
     : CrudService<SqlQuery, SqlQueryEntity, SqlQueryChangingEvent, SqlQueryChangedEvent>(repositoryFactory, platformMemoryCache, eventPublisher), ISqlQueryService
 {
     private const string SqlQueryConnectionStringPrefix = "SqlQueries.";
+    private const string GenericExecutionFailureMessage = "SQL query execution failed. See the platform log for details.";
 
     // Kept for backward compatibility of external subclasses created before the settings manager dependency was added.
     public SqlQueryService(
@@ -39,7 +44,19 @@ public class SqlQueryService(
         IEventPublisher eventPublisher,
         IEnumerable<ISqlQueryReportGenerator> generators,
         IConfiguration configuration)
-        : this(repositoryFactory, platformMemoryCache, eventPublisher, generators, configuration, settingsManager: null)
+        : this(repositoryFactory, platformMemoryCache, eventPublisher, generators, configuration, settingsManager: null, logger: NullLogger<SqlQueryService>.Instance)
+    {
+    }
+
+    // Kept for backward compatibility of external subclasses created before the logger dependency was added.
+    public SqlQueryService(
+        Func<ISqlQueriesRepository> repositoryFactory,
+        IPlatformMemoryCache platformMemoryCache,
+        IEventPublisher eventPublisher,
+        IEnumerable<ISqlQueryReportGenerator> generators,
+        IConfiguration configuration,
+        ISettingsManager settingsManager)
+        : this(repositoryFactory, platformMemoryCache, eventPublisher, generators, configuration, settingsManager, logger: NullLogger<SqlQueryService>.Instance)
     {
     }
 
@@ -59,7 +76,7 @@ public class SqlQueryService(
                 continue;
             }
 
-            ValidateConnectionStringName(model.ConnectionStringName);
+            ValidateConnectionStringPrefix(model.ConnectionStringName);
         }
 
         return base.BeforeSaveChanges(models);
@@ -67,17 +84,35 @@ public class SqlQueryService(
 
     protected virtual void ValidateConnectionStringName(string connectionStringName)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(connectionStringName);
+        ValidateConnectionStringPrefix(connectionStringName);
+        ValidateConnectionStringExists(connectionStringName);
+    }
+
+    protected virtual void ValidateConnectionStringPrefix(string connectionStringName)
+    {
+        if (string.IsNullOrWhiteSpace(connectionStringName))
+        {
+            throw new ConnectionStringValidationException("Connection string name is required.");
+        }
 
         if (!connectionStringName.StartsWith(SqlQueryConnectionStringPrefix, StringComparison.OrdinalIgnoreCase))
         {
-            throw new ArgumentException($"Connection string '{connectionStringName}' is not available. Only names starting with '{SqlQueryConnectionStringPrefix}' are allowed.");
+            throw new ConnectionStringValidationException($"Connection string '{connectionStringName}' is not available. Only names starting with '{SqlQueryConnectionStringPrefix}' are allowed.");
         }
 
+        var suffix = connectionStringName[SqlQueryConnectionStringPrefix.Length..];
+        if (string.IsNullOrWhiteSpace(suffix))
+        {
+            throw new ConnectionStringValidationException($"Connection string '{connectionStringName}' must have a name after the '{SqlQueryConnectionStringPrefix}' prefix.");
+        }
+    }
+
+    protected virtual void ValidateConnectionStringExists(string connectionStringName)
+    {
         var available = GetDatabaseInformation().ConnectionStringNames;
         if (!available.Contains(connectionStringName, StringComparer.OrdinalIgnoreCase))
         {
-            throw new ArgumentException($"Connection string '{connectionStringName}' is not available.");
+            throw new ConnectionStringValidationException($"Connection string '{connectionStringName}' is not available.");
         }
     }
 
@@ -101,11 +136,13 @@ public class SqlQueryService(
 
         using var dbContext = GetDbContext(query.ConnectionStringName);
         using var connection = dbContext.Database.GetDbConnection();
-        await connection.OpenAsync();
 
-        using var transaction = await connection.BeginTransactionAsync(IsolationLevel.ReadCommitted);
+        DbTransaction transaction = null;
         try
         {
+            await connection.OpenAsync();
+            transaction = await connection.BeginTransactionAsync(IsolationLevel.ReadCommitted);
+
             using var command = connection.CreateCommand();
             command.CommandText = query.Query;
             command.CommandTimeout = commandTimeout;
@@ -122,9 +159,17 @@ public class SqlQueryService(
             using var reader = await command.ExecuteReaderAsync();
             dataTable.Load(reader);
         }
+        catch (DbException exception)
+        {
+            throw WrapDatabaseException(exception, query.ConnectionStringName);
+        }
         finally
         {
-            await TryRollbackAsync(transaction);
+            if (transaction is not null)
+            {
+                await TryRollbackAsync(transaction);
+                await transaction.DisposeAsync();
+            }
         }
 
         return generator.GenerateReport(dataTable, context);
@@ -147,12 +192,13 @@ public class SqlQueryService(
 
         using var dbContext = GetDbContext(request.ConnectionStringName);
         using var connection = dbContext.Database.GetDbConnection();
-        await connection.OpenAsync();
 
-        using var transaction = await connection.BeginTransactionAsync(IsolationLevel.ReadCommitted);
-
+        DbTransaction transaction = null;
         try
         {
+            await connection.OpenAsync();
+            transaction = await connection.BeginTransactionAsync(IsolationLevel.ReadCommitted);
+
             using var command = connection.CreateCommand();
             command.CommandText = request.Query;
             command.CommandTimeout = commandTimeout;
@@ -211,9 +257,17 @@ public class SqlQueryService(
             result.TotalRowCount = rowCount;
             result.IsTruncated = rowCount > maxRows;
         }
+        catch (DbException exception)
+        {
+            throw WrapDatabaseException(exception, request.ConnectionStringName);
+        }
         finally
         {
-            await TryRollbackAsync(transaction);
+            if (transaction is not null)
+            {
+                await TryRollbackAsync(transaction);
+                await transaction.DisposeAsync();
+            }
         }
 
         stopwatch.Stop();
@@ -302,6 +356,16 @@ public class SqlQueryService(
                 existingParameter.Value = parameter.Value;
             }
         }
+    }
+
+    private SqlQueryExecutionException WrapDatabaseException(DbException exception, string connectionStringName)
+    {
+        // Log in the module so the full DbException (message + stack) stays in the platform log,
+        // then throw without InnerException: the platform ApiErrorWrappingMiddleware returns
+        // ex.InnerException.Message outside Development, which would otherwise return the raw
+        // database message to any caller.
+        logger.LogError(exception, "SQL query execution failed on connection string '{ConnectionStringName}'.", connectionStringName);
+        return new SqlQueryExecutionException(GenericExecutionFailureMessage);
     }
 
     private static async Task TryRollbackAsync(DbTransaction transaction)

@@ -169,6 +169,7 @@ public class SqlQueriesController(
 
     [HttpGet]
     [Route("formats")]
+    [Authorize(Permissions.Read)]
     public ActionResult<IList<string>> GetReportFormats()
     {
         var formats = sqlQueryService.GetFormats();
