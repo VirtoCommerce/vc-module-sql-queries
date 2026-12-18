@@ -2,9 +2,11 @@ using System.Collections.Generic;
 using System.Data.Common;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging;
 using VirtoCommerce.SqlQueries.Core;
 using VirtoCommerce.SqlQueries.Core.Exceptions;
 using VirtoCommerce.SqlQueries.Core.Models;
+using VirtoCommerce.SqlQueries.Data.Services;
 using VirtoCommerce.SqlQueries.Tests.Fakes;
 using Xunit;
 
@@ -198,11 +200,13 @@ public class SqlQueryServiceSecurityTests
     }
 
     [Fact]
-    public async Task GenerateReport_CommandThrowsDatabaseError_WrapsOriginalAndRollsBack()
+    public async Task GenerateReport_CommandThrowsDatabaseError_WrapsWithoutInnerAndLogsAndRollsBack()
     {
-        // Arrange
+        // Arrange — the platform ApiErrorWrappingMiddleware returns InnerException.Message outside Development,
+        // so the wrap must carry no InnerException.
         var connection = new RecordingDbConnection { ThrowOnExecute = true };
-        var service = CreateService(connection);
+        var logger = new FakeLogger<SqlQueryService>();
+        var service = CreateService(connection, logger);
         var query = new SqlQuery { Query = "SELECT 1", ConnectionStringName = AllowedConnectionStringName };
 
         // Act
@@ -210,21 +214,24 @@ public class SqlQueryServiceSecurityTests
 
         // Assert
         var exception = await Assert.ThrowsAsync<SqlQueryExecutionException>(act);
-        Assert.IsAssignableFrom<DbException>(exception.InnerException);
-        Assert.Equal(RecordingDbCommand.SimulatedDatabaseErrorMessage, exception.InnerException.Message);
+        Assert.Null(exception.InnerException);
         Assert.DoesNotContain("Login failed", exception.Message);
         Assert.DoesNotContain("secret", exception.Message);
+        var logged = Assert.Single(logger.Entries, e => e.Level == LogLevel.Error);
+        Assert.IsAssignableFrom<DbException>(logged.Exception);
+        Assert.Equal(RecordingDbCommand.SimulatedDatabaseErrorMessage, logged.Exception.Message);
         var transaction = Assert.Single(connection.Transactions);
         Assert.True(transaction.RolledBack);
         Assert.False(transaction.Committed);
     }
 
     [Fact]
-    public async Task ExecuteQuery_CommandThrowsDatabaseError_WrapsOriginalAndRollsBack()
+    public async Task ExecuteQuery_CommandThrowsDatabaseError_WrapsWithoutInnerAndLogsAndRollsBack()
     {
-        // Arrange
+        // Arrange — same reason as GenerateReport: platform middleware leaks InnerException.Message in Production.
         var connection = new RecordingDbConnection { ThrowOnExecute = true };
-        var service = CreateService(connection);
+        var logger = new FakeLogger<SqlQueryService>();
+        var service = CreateService(connection, logger);
         var request = new SqlQueryPreviewRequest { Query = "SELECT 1", ConnectionStringName = AllowedConnectionStringName };
 
         // Act
@@ -232,13 +239,62 @@ public class SqlQueryServiceSecurityTests
 
         // Assert
         var exception = await Assert.ThrowsAsync<SqlQueryExecutionException>(act);
-        Assert.IsAssignableFrom<DbException>(exception.InnerException);
-        Assert.Equal(RecordingDbCommand.SimulatedDatabaseErrorMessage, exception.InnerException.Message);
+        Assert.Null(exception.InnerException);
         Assert.DoesNotContain("Login failed", exception.Message);
         Assert.DoesNotContain("secret", exception.Message);
+        var logged = Assert.Single(logger.Entries, e => e.Level == LogLevel.Error);
+        Assert.IsAssignableFrom<DbException>(logged.Exception);
+        Assert.Equal(RecordingDbCommand.SimulatedDatabaseErrorMessage, logged.Exception.Message);
         var transaction = Assert.Single(connection.Transactions);
         Assert.True(transaction.RolledBack);
         Assert.False(transaction.Committed);
+    }
+
+    [Fact]
+    public async Task GenerateReport_ConnectionOpenThrowsDatabaseError_WrapsWithoutInnerAndLogsAndNoTransactionOpened()
+    {
+        // Arrange — login failure / unreachable server surfaces from OpenAsync, which used to run outside
+        // the try block and reach the API caller raw. Both the open and the transaction setup must be protected.
+        var connection = new RecordingDbConnection { ThrowOnOpen = true };
+        var logger = new FakeLogger<SqlQueryService>();
+        var service = CreateService(connection, logger);
+        var query = new SqlQuery { Query = "SELECT 1", ConnectionStringName = AllowedConnectionStringName };
+
+        // Act
+        var act = () => service.GenerateReport(query, [], FakeReportGenerator.ReportFormat, new SqlQueryReportContext());
+
+        // Assert
+        var exception = await Assert.ThrowsAsync<SqlQueryExecutionException>(act);
+        Assert.Null(exception.InnerException);
+        Assert.DoesNotContain("Login failed", exception.Message);
+        Assert.DoesNotContain("ro-secret", exception.Message);
+        var logged = Assert.Single(logger.Entries, e => e.Level == LogLevel.Error);
+        Assert.IsAssignableFrom<DbException>(logged.Exception);
+        Assert.Equal(RecordingDbConnection.SimulatedOpenFailureMessage, logged.Exception.Message);
+        Assert.Empty(connection.Transactions);
+    }
+
+    [Fact]
+    public async Task ExecuteQuery_ConnectionOpenThrowsDatabaseError_WrapsWithoutInnerAndLogsAndNoTransactionOpened()
+    {
+        // Arrange
+        var connection = new RecordingDbConnection { ThrowOnOpen = true };
+        var logger = new FakeLogger<SqlQueryService>();
+        var service = CreateService(connection, logger);
+        var request = new SqlQueryPreviewRequest { Query = "SELECT 1", ConnectionStringName = AllowedConnectionStringName };
+
+        // Act
+        var act = () => service.ExecuteQuery(request);
+
+        // Assert
+        var exception = await Assert.ThrowsAsync<SqlQueryExecutionException>(act);
+        Assert.Null(exception.InnerException);
+        Assert.DoesNotContain("Login failed", exception.Message);
+        Assert.DoesNotContain("ro-secret", exception.Message);
+        var logged = Assert.Single(logger.Entries, e => e.Level == LogLevel.Error);
+        Assert.IsAssignableFrom<DbException>(logged.Exception);
+        Assert.Equal(RecordingDbConnection.SimulatedOpenFailureMessage, logged.Exception.Message);
+        Assert.Empty(connection.Transactions);
     }
 
     [Fact]
@@ -273,7 +329,7 @@ public class SqlQueryServiceSecurityTests
         Assert.Single(result.Columns);
     }
 
-    private static TestSqlQueryService CreateService(RecordingDbConnection connection)
+    private static TestSqlQueryService CreateService(RecordingDbConnection connection, FakeLogger<SqlQueryService> logger = null)
     {
         var configuration = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string>
@@ -283,6 +339,6 @@ public class SqlQueryServiceSecurityTests
             })
             .Build();
 
-        return new TestSqlQueryService(connection, configuration, new FakeSettingsManager(ModuleConstants.Settings.General.DefaultCommandTimeout));
+        return new TestSqlQueryService(connection, configuration, new FakeSettingsManager(ModuleConstants.Settings.General.DefaultCommandTimeout), logger ?? new FakeLogger<SqlQueryService>());
     }
 }

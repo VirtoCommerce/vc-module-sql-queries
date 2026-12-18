@@ -7,6 +7,8 @@ using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using VirtoCommerce.Platform.Core.Caching;
 using VirtoCommerce.Platform.Core.Common;
 using VirtoCommerce.Platform.Core.Events;
@@ -28,10 +30,12 @@ public class SqlQueryService(
     IEventPublisher eventPublisher,
     IEnumerable<ISqlQueryReportGenerator> generators,
     IConfiguration configuration,
-    ISettingsManager settingsManager)
+    ISettingsManager settingsManager,
+    ILogger<SqlQueryService> logger)
     : CrudService<SqlQuery, SqlQueryEntity, SqlQueryChangingEvent, SqlQueryChangedEvent>(repositoryFactory, platformMemoryCache, eventPublisher), ISqlQueryService
 {
     private const string SqlQueryConnectionStringPrefix = "SqlQueries.";
+    private const string GenericExecutionFailureMessage = "SQL query execution failed. See the platform log for details.";
 
     // Kept for backward compatibility of external subclasses created before the settings manager dependency was added.
     public SqlQueryService(
@@ -40,7 +44,19 @@ public class SqlQueryService(
         IEventPublisher eventPublisher,
         IEnumerable<ISqlQueryReportGenerator> generators,
         IConfiguration configuration)
-        : this(repositoryFactory, platformMemoryCache, eventPublisher, generators, configuration, settingsManager: null)
+        : this(repositoryFactory, platformMemoryCache, eventPublisher, generators, configuration, settingsManager: null, logger: NullLogger<SqlQueryService>.Instance)
+    {
+    }
+
+    // Kept for backward compatibility of external subclasses created before the logger dependency was added.
+    public SqlQueryService(
+        Func<ISqlQueriesRepository> repositoryFactory,
+        IPlatformMemoryCache platformMemoryCache,
+        IEventPublisher eventPublisher,
+        IEnumerable<ISqlQueryReportGenerator> generators,
+        IConfiguration configuration,
+        ISettingsManager settingsManager)
+        : this(repositoryFactory, platformMemoryCache, eventPublisher, generators, configuration, settingsManager, logger: NullLogger<SqlQueryService>.Instance)
     {
     }
 
@@ -120,11 +136,13 @@ public class SqlQueryService(
 
         using var dbContext = GetDbContext(query.ConnectionStringName);
         using var connection = dbContext.Database.GetDbConnection();
-        await connection.OpenAsync();
 
-        using var transaction = await connection.BeginTransactionAsync(IsolationLevel.ReadCommitted);
+        DbTransaction transaction = null;
         try
         {
+            await connection.OpenAsync();
+            transaction = await connection.BeginTransactionAsync(IsolationLevel.ReadCommitted);
+
             using var command = connection.CreateCommand();
             command.CommandText = query.Query;
             command.CommandTimeout = commandTimeout;
@@ -143,11 +161,15 @@ public class SqlQueryService(
         }
         catch (DbException exception)
         {
-            throw WrapDatabaseException(exception);
+            throw WrapDatabaseException(exception, query.ConnectionStringName);
         }
         finally
         {
-            await TryRollbackAsync(transaction);
+            if (transaction is not null)
+            {
+                await TryRollbackAsync(transaction);
+                await transaction.DisposeAsync();
+            }
         }
 
         return generator.GenerateReport(dataTable, context);
@@ -170,12 +192,13 @@ public class SqlQueryService(
 
         using var dbContext = GetDbContext(request.ConnectionStringName);
         using var connection = dbContext.Database.GetDbConnection();
-        await connection.OpenAsync();
 
-        using var transaction = await connection.BeginTransactionAsync(IsolationLevel.ReadCommitted);
-
+        DbTransaction transaction = null;
         try
         {
+            await connection.OpenAsync();
+            transaction = await connection.BeginTransactionAsync(IsolationLevel.ReadCommitted);
+
             using var command = connection.CreateCommand();
             command.CommandText = request.Query;
             command.CommandTimeout = commandTimeout;
@@ -236,11 +259,15 @@ public class SqlQueryService(
         }
         catch (DbException exception)
         {
-            throw WrapDatabaseException(exception);
+            throw WrapDatabaseException(exception, request.ConnectionStringName);
         }
         finally
         {
-            await TryRollbackAsync(transaction);
+            if (transaction is not null)
+            {
+                await TryRollbackAsync(transaction);
+                await transaction.DisposeAsync();
+            }
         }
 
         stopwatch.Stop();
@@ -331,9 +358,14 @@ public class SqlQueryService(
         }
     }
 
-    private static SqlQueryExecutionException WrapDatabaseException(DbException exception)
+    private SqlQueryExecutionException WrapDatabaseException(DbException exception, string connectionStringName)
     {
-        return new SqlQueryExecutionException("SQL query execution failed. See the platform log for details.", exception);
+        // Log in the module so the full DbException (message + stack) stays in the platform log,
+        // then throw without InnerException: the platform ApiErrorWrappingMiddleware returns
+        // ex.InnerException.Message outside Development, which would otherwise return the raw
+        // database message to any caller.
+        logger.LogError(exception, "SQL query execution failed on connection string '{ConnectionStringName}'.", connectionStringName);
+        return new SqlQueryExecutionException(GenericExecutionFailureMessage);
     }
 
     private static async Task TryRollbackAsync(DbTransaction transaction)
