@@ -333,8 +333,6 @@ public class SqlQueryService(
 
     private static SqlQueryExecutionException WrapDatabaseException(DbException exception)
     {
-        // The raw database message can leak schema details, logins, or server names; keep it in the inner
-        // exception (and therefore in platform logs) but present a generic message to API callers.
         return new SqlQueryExecutionException("SQL query execution failed. See the platform log for details.", exception);
     }
 
