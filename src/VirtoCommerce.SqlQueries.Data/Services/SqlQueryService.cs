@@ -83,6 +83,12 @@ public class SqlQueryService(
         {
             throw new ConnectionStringValidationException($"Connection string '{connectionStringName}' is not available. Only names starting with '{SqlQueryConnectionStringPrefix}' are allowed.");
         }
+
+        var suffix = connectionStringName[SqlQueryConnectionStringPrefix.Length..];
+        if (string.IsNullOrWhiteSpace(suffix))
+        {
+            throw new ConnectionStringValidationException($"Connection string '{connectionStringName}' must have a name after the '{SqlQueryConnectionStringPrefix}' prefix.");
+        }
     }
 
     protected virtual void ValidateConnectionStringExists(string connectionStringName)
@@ -134,6 +140,10 @@ public class SqlQueryService(
 
             using var reader = await command.ExecuteReaderAsync();
             dataTable.Load(reader);
+        }
+        catch (DbException exception)
+        {
+            throw WrapDatabaseException(exception);
         }
         finally
         {
@@ -223,6 +233,10 @@ public class SqlQueryService(
             result.Rows = rows;
             result.TotalRowCount = rowCount;
             result.IsTruncated = rowCount > maxRows;
+        }
+        catch (DbException exception)
+        {
+            throw WrapDatabaseException(exception);
         }
         finally
         {
@@ -315,6 +329,13 @@ public class SqlQueryService(
                 existingParameter.Value = parameter.Value;
             }
         }
+    }
+
+    private static SqlQueryExecutionException WrapDatabaseException(DbException exception)
+    {
+        // The raw database message can leak schema details, logins, or server names; keep it in the inner
+        // exception (and therefore in platform logs) but present a generic message to API callers.
+        return new SqlQueryExecutionException("SQL query execution failed. See the platform log for details.", exception);
     }
 
     private static async Task TryRollbackAsync(DbTransaction transaction)

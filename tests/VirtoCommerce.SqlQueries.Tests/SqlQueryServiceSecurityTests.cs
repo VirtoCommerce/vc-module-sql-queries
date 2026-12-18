@@ -1,5 +1,5 @@
-using System;
 using System.Collections.Generic;
+using System.Data.Common;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Configuration;
 using VirtoCommerce.SqlQueries.Core;
@@ -142,6 +142,26 @@ public class SqlQueryServiceSecurityTests
         await Assert.ThrowsAsync<ConnectionStringValidationException>(act);
     }
 
+    [Theory]
+    [InlineData("SqlQueries.")]
+    [InlineData("SqlQueries.   ")]
+    [InlineData("sqlqueries.")]
+    [InlineData("SQLQUERIES.")]
+    public async Task SaveChangesAsync_BareSqlQueriesPrefix_Throws(string connectionStringName)
+    {
+        // Arrange — the prefix check must also require a non-empty name after the prefix,
+        // otherwise a bare "SqlQueries." persists and fails later with no clear error at save time.
+        var connection = new RecordingDbConnection();
+        var service = CreateService(connection);
+        var query = new SqlQuery { Query = "SELECT 1", ConnectionStringName = connectionStringName };
+
+        // Act
+        var act = () => service.SaveChangesAsync([query]);
+
+        // Assert
+        await Assert.ThrowsAsync<ConnectionStringValidationException>(act);
+    }
+
     [Fact]
     public async Task SaveChangesAsync_PrefixedButUnconfiguredConnectionString_Succeeds()
     {
@@ -178,7 +198,7 @@ public class SqlQueryServiceSecurityTests
     }
 
     [Fact]
-    public async Task GenerateReport_CommandThrows_StillRollsBackTransactionAndSurfacesOriginalError()
+    public async Task GenerateReport_CommandThrowsDatabaseError_WrapsOriginalAndRollsBack()
     {
         // Arrange
         var connection = new RecordingDbConnection { ThrowOnExecute = true };
@@ -189,14 +209,18 @@ public class SqlQueryServiceSecurityTests
         var act = () => service.GenerateReport(query, [], FakeReportGenerator.ReportFormat, new SqlQueryReportContext());
 
         // Assert
-        await Assert.ThrowsAsync<InvalidOperationException>(act);
+        var exception = await Assert.ThrowsAsync<SqlQueryExecutionException>(act);
+        Assert.IsAssignableFrom<DbException>(exception.InnerException);
+        Assert.Equal(RecordingDbCommand.SimulatedDatabaseErrorMessage, exception.InnerException.Message);
+        Assert.DoesNotContain("Login failed", exception.Message);
+        Assert.DoesNotContain("secret", exception.Message);
         var transaction = Assert.Single(connection.Transactions);
         Assert.True(transaction.RolledBack);
         Assert.False(transaction.Committed);
     }
 
     [Fact]
-    public async Task ExecuteQuery_CommandThrows_StillRollsBackTransactionAndSurfacesOriginalError()
+    public async Task ExecuteQuery_CommandThrowsDatabaseError_WrapsOriginalAndRollsBack()
     {
         // Arrange
         var connection = new RecordingDbConnection { ThrowOnExecute = true };
@@ -207,7 +231,11 @@ public class SqlQueryServiceSecurityTests
         var act = () => service.ExecuteQuery(request);
 
         // Assert
-        await Assert.ThrowsAsync<InvalidOperationException>(act);
+        var exception = await Assert.ThrowsAsync<SqlQueryExecutionException>(act);
+        Assert.IsAssignableFrom<DbException>(exception.InnerException);
+        Assert.Equal(RecordingDbCommand.SimulatedDatabaseErrorMessage, exception.InnerException.Message);
+        Assert.DoesNotContain("Login failed", exception.Message);
+        Assert.DoesNotContain("secret", exception.Message);
         var transaction = Assert.Single(connection.Transactions);
         Assert.True(transaction.RolledBack);
         Assert.False(transaction.Committed);
