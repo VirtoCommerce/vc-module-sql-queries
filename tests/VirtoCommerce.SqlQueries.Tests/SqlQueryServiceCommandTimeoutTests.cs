@@ -3,6 +3,7 @@ using System.Threading.Tasks;
 using Microsoft.Extensions.Configuration;
 using VirtoCommerce.SqlQueries.Core;
 using VirtoCommerce.SqlQueries.Core.Models;
+using VirtoCommerce.SqlQueries.Data.Services;
 using VirtoCommerce.SqlQueries.Tests.Fakes;
 using Xunit;
 
@@ -68,6 +69,6 @@ public class SqlQueryServiceCommandTimeoutTests
             })
             .Build();
 
-        return new TestSqlQueryService(connection, configuration, new FakeSettingsManager(configuredTimeout));
+        return new TestSqlQueryService(connection, configuration, new FakeSettingsManager(configuredTimeout), new FakeLogger<SqlQueryService>());
     }
 }

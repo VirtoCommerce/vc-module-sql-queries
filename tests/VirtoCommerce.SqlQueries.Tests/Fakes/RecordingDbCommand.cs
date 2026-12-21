@@ -7,6 +7,9 @@ namespace VirtoCommerce.SqlQueries.Tests.Fakes;
 
 internal sealed class RecordingDbCommand : DbCommand
 {
+    public const string SimulatedDatabaseErrorMessage = "Simulated query failure. Login failed for user 'secret'.";
+
+
     public override int CommandTimeout { get; set; } = 30;
 
     [AllowNull]
@@ -30,7 +33,7 @@ internal sealed class RecordingDbCommand : DbCommand
     {
         if (ThrowOnExecute)
         {
-            throw new InvalidOperationException("Simulated query failure.");
+            throw new FakeDbException(SimulatedDatabaseErrorMessage);
         }
 
         var table = new DataTable();

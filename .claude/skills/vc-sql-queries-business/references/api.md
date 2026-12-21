@@ -37,7 +37,7 @@ report the missing permission — do not retry blindly.
 | Preview / test an arbitrary query | `POST /execute-preview` | `sql-queries:create` AND `:update` |
 | Run a saved report → rows (JSON) | `POST /execute-query/{id}` | `sql-queries:read` |
 | Run a saved report → downloadable file | `POST /execute/{id}/{format}` | `sql-queries:read` |
-| List export formats | `GET /formats` | (authenticated) |
+| List export formats | `GET /formats` | `sql-queries:read` |
 | DB providers / connection info | `GET /database-information` | `sql-queries:read` |
 
 Notes:
