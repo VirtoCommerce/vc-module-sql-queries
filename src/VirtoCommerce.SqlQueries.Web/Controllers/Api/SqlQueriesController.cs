@@ -77,6 +77,12 @@ public class SqlQueriesController(
             return BadRequest();
         }
 
+        // Update changes an existing query only: a new query is created through the create endpoint and its permission
+        if (string.IsNullOrEmpty(query.Id) || await sqlQueryService.GetByIdAsync(query.Id) is null)
+        {
+            return NotFound();
+        }
+
         await sqlQueryService.SaveChangesAsync([query]);
         return Ok(query);
     }
